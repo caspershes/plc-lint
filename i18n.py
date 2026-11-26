@@ -169,6 +169,7 @@ STRINGS = {
                    "в проекте, с инструментом или руками."),
     "learn.nav": "Все разборы",
     "learn.more": "Другие разборы",
+    "learn.rules": "Все {n} правил линтера с примерами кода — в справочнике правил.",
     "index.ci_note": ('Проект лежит в git? <code>uses: caspershes/plc-lint@v1</code> — '
                       '<a href="https://github.com/marketplace/actions/plc-lint" rel="noopener" '
                       'data-ym-goal="ci_action">GitHub Action</a> роняет сборку на находках '
@@ -349,6 +350,8 @@ STRINGS = {
     "trust.limits_p": ("Это инструмент, а не программа корпоративного соответствия: юридических обязательств по обработке данных мы на себя не берём, и всё описанное выше — про то, как устроен код, а не про подписанные бумаги. Если у вашей службы безопасности есть требования — напишите, обсудим предметно; заранее пообещать не готовы."),
     "trust.contact": "Вопрос про приватность →",
     "trust.link": "Что с вашим кодом",
+    "rules.link": "Справочник правил",
+    "report.rule_more": "подробнее о правиле",
 
     # --- отраслевой бенчмарк ---
     "bench.title": "Отраслевой срез · PLC Lint",
@@ -798,6 +801,7 @@ STRINGS = {
                    "the controller, why the compiler can't help, and how to find it in your own project, with or without a tool."),
     "learn.nav": "All write-ups",
     "learn.more": "Other write-ups",
+    "learn.rules": "All {n} linter rules with code examples are in the rule reference.",
     "index.ci_note": ('Project in git? <code>uses: caspershes/plc-lint@v1</code>: '
                       '<a href="https://github.com/marketplace/actions/plc-lint" rel="noopener" '
                       'data-ym-goal="ci_action">the GitHub Action</a> breaks the build on '
@@ -974,6 +978,8 @@ STRINGS = {
     "trust.limits_p": ("This is a tool, not a corporate compliance programme: we take on no legal obligations about data processing, and everything above describes how the code works, not what is written in signed paperwork. If your security team has requirements, write to us and we'll discuss them concretely; we will not promise anything in advance."),
     "trust.contact": "A question about privacy →",
     "trust.link": "Your code & privacy",
+    "rules.link": "Rule reference",
+    "report.rule_more": "more about this rule",
 
     # --- industry benchmark ---
     "bench.title": "Industry benchmark · PLC Lint",

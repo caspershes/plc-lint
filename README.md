@@ -6,7 +6,7 @@ Your project compiles clean and still ships with an uncalled timer, a truncated
 setpoint, or a divide-by-a-variable-that's-sometimes-zero. The compiler doesn't
 catch it, because the syntax is valid. PLC Lint does.
 
-👉 **Try it free (no signup): [plc-linter.com](https://plc-linter.com)** &nbsp;·&nbsp; **Run it locally: [plc-lint.exe](https://github.com/caspershes/plc-lint/releases/latest)** &nbsp;·&nbsp; **[Live sample report](https://plc-linter.com/demo)**
+👉 **Try it free (no signup): [plc-linter.com](https://plc-linter.com)** &nbsp;·&nbsp; **Run it locally: [plc-lint.exe](https://github.com/caspershes/plc-lint/releases/latest)** &nbsp;·&nbsp; **[Live sample report](https://plc-linter.com/demo)** &nbsp;·&nbsp; **[Rule reference with code examples](https://plc-linter.com/rules)**
 
 This is the report on the known-bad project bundled in [`examples/`](examples/), and every
 finding on it is listed there, so you can check the tool against a known answer before
@@ -47,6 +47,7 @@ Plus hygiene: magic numbers, dead POUs, bloated routines, missing comments,
 naming-standard profiles, device/IO-mapping summary.
 
 **All 55 rules, with what each one reads and how to fix it: [RULES.md](RULES.md).**
+Each rule also has its own page with a bad and a fixed code example: [plc-linter.com/rules](https://plc-linter.com/rules).
 A known-bad project you can upload yourself, with every expected finding listed:
 [examples/](examples/).
 
