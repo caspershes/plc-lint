@@ -1,8 +1,11 @@
 # Проверка самого Action на нашей же сломанной фикстуре.
 #
 # Нужна потому, что Action ломается не в коде, а в склейке: переименовали флаг CLI,
-# сменили формат JSON — и у чужих людей в пайплайне всё падает молча. Здесь Action
-# запускается из этого же репозитория (uses: ./), поэтому поломка видна до релиза.
+# сменили формат JSON — и у чужих людей в пайплайне всё падает молча. Job `action`
+# запускает Action из этого же репозитория (uses: ./), поэтому поломка видна до релиза.
+# Job `action-tag` запускает его так, как подключает пользователь: опубликованный тег
+# caspershes/plc-lint@v1. Он ловит то, чего `./` не видит: тег не передвинули, в теге
+# старый action.yml, Marketplace-копия разошлась с репозиторием.
 name: action-test
 
 on:
@@ -64,7 +67,25 @@ jobs:
           [ -s "${{ steps.lint.outputs.json }}" ] || { echo "нет JSON-отчёта"; exit 1; }
           score="${{ steps.lint.outputs.score }}"
           [ "$score" -ge 0 ] && [ "$score" -le 100 ] || { echo "странный балл: $score"; exit 1; }
+          [ -n "${{ steps.lint.outputs.medium }}" ] && [ -n "${{ steps.lint.outputs.low }}" ] \
+            || { echo "не заполнены выходы medium/low"; exit 1; }
           echo "балл $score, high ${{ steps.lint.outputs.high }}"
+
+      # Страница итогов. Прочитать её из следующего шага нельзя: раннер удаляет файл
+      # GITHUB_STEP_SUMMARY прошлого шага, когда заводит новый. Поэтому тем же
+      # ci/summary.py, что лежит в запущенном Action, строим её из его же JSON и
+      # смотрим, что заголовок и таблица на месте.
+      - name: Страница итогов
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/summary-check.md"
+          : > "$out"
+          GITHUB_STEP_SUMMARY="$out" GITHUB_OUTPUT=/dev/null \
+            python ci/summary.py "${{ steps.lint.outputs.json }}" --no-annotations > /dev/null
+          grep -q '^## PLC Lint' "$out" || { echo "нет заголовка summary"; exit 1; }
+          grep -q '^| `synthetic_bugs.xml`' "$out" || { echo "в summary нет строки фикстуры"; exit 1; }
+          echo "summary: $(wc -l < "$out") строк"
 
       # fail-on: none — тот же прогон обязан быть зелёным; заодно проверяется
       # обход каталога и выгрузка HTML артефактом
@@ -73,3 +94,62 @@ jobs:
           path: ${{ steps.fx.outputs.dir }}
           fail-on: none
           html: 'true'
+
+  # Тот же прогон, но Action берётся так, как его подключает пользователь: по тегу.
+  # Работает и в основном репозитории, и в публичной выкладке: caspershes/plc-lint
+  # открытый, фикстура ищется в обоих местах, как в job выше.
+  action-tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: fx
+        shell: bash
+        run: |
+          set -euo pipefail
+          for d in examples tests/fixtures; do
+            if [ -f "$d/synthetic_bugs.xml" ]; then
+              echo "file=$d/synthetic_bugs.xml" >> "$GITHUB_OUTPUT"
+              echo "фикстура: $d/synthetic_bugs.xml"
+              exit 0
+            fi
+          done
+          echo "не найдена фикстура synthetic_bugs.xml"; exit 1
+
+      - id: lint
+        uses: caspershes/plc-lint@v1
+        continue-on-error: true
+        with:
+          path: ${{ steps.fx.outputs.file }}
+          fail-on: high
+
+      - name: Проверки
+        shell: bash
+        run: |
+          set -euo pipefail
+          outcome="${{ steps.lint.outcome }}"
+          [ "$outcome" = "failure" ] || { echo "ожидался провал: в фикстуре есть high"; exit 1; }
+          [ "${{ steps.lint.outputs.high }}" -ge 1 ] || { echo "не посчитаны high"; exit 1; }
+          [ "${{ steps.lint.outputs.files }}" = "1" ] || { echo "разобран не один файл"; exit 1; }
+          [ -s "${{ steps.lint.outputs.json }}" ] || { echo "нет JSON-отчёта"; exit 1; }
+          score="${{ steps.lint.outputs.score }}"
+          [ "$score" -ge 0 ] && [ "$score" -le 100 ] || { echo "странный балл: $score"; exit 1; }
+          [ -n "${{ steps.lint.outputs.medium }}" ] && [ -n "${{ steps.lint.outputs.low }}" ] \
+            || { echo "не заполнены выходы medium/low"; exit 1; }
+          echo "балл $score, high ${{ steps.lint.outputs.high }}"
+
+      # Страница итогов — тем ci/summary.py, что пришёл в теге v1 (а не из этого
+      # репозитория): раннер кладёт скачанный Action в _actions/<владелец>/<имя>/<тег>.
+      - name: Страница итогов
+        shell: bash
+        run: |
+          set -euo pipefail
+          py="$(dirname "$RUNNER_WORKSPACE")/_actions/caspershes/plc-lint/v1/ci/summary.py"
+          [ -f "$py" ] || { echo "не найден summary.py из тега v1: $py"; exit 1; }
+          out="$RUNNER_TEMP/summary-check.md"
+          : > "$out"
+          GITHUB_STEP_SUMMARY="$out" GITHUB_OUTPUT=/dev/null \
+            python "$py" "${{ steps.lint.outputs.json }}" --no-annotations > /dev/null
+          grep -q '^## PLC Lint' "$out" || { echo "нет заголовка summary"; exit 1; }
+          grep -q '^| `synthetic_bugs.xml`' "$out" || { echo "в summary нет строки фикстуры"; exit 1; }
+          echo "summary: $(wc -l < "$out") строк"

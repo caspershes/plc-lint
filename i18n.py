@@ -667,14 +667,75 @@ STRINGS = {
     "profile.api_reissue_confirm": "Старый ключ перестанет работать. Сгенерировать новый?",
     "profile.api_revoke": "отозвать",
     "profile.api_example": "Пример: прогнать экспорт и завалить сборку, если score &lt; 70 или есть критичные находки —",
-    "profile.api_body_note": ("Тело — сырой XML (<code>--data-binary</code>) или multipart-поле "
-                              "<code>plcopen</code>. Пороги (необязательны): <code>min_score</code>, "
-                              "<code>max_high</code>, <code>max_medium</code>. Ответ — JSON-отчёт с "
-                              "полем <code>gate.passed</code>; <code>jq -e</code> вернёт ненулевой код "
-                              "при провале."),
+    "profile.api_body_note": ("Тело — сырой файл (<code>--data-binary</code>) или multipart-поле "
+                              "<code>plcopen</code>: экспорт PLCopenXML или CODESYS <code>.export</code> "
+                              "(формат опознаётся по содержимому), до {limit}. Имя проекта в отчёте — "
+                              "имя файла; для сырого тела его передают параметром <code>filename</code>. "
+                              "Пороги (необязательны): <code>min_score</code>, <code>max_high</code>, "
+                              "<code>max_medium</code>, целые числа от 0 (иначе ответ <code>bad_param</code>). Профили: <code>profiles=heating</code>, "
+                              "<code>profiles=plcopen-naming</code> (параметр можно повторить). На плане "
+                              "Team применяется ваш командный набор правил. Ответ — JSON: "
+                              "<code>project</code>, <code>score</code>, <code>summary</code> "
+                              "(high/medium/low), <code>findings</code> и <code>gate</code> "
+                              "(<code>passed</code>, <code>reasons</code>); <code>jq -e</code> вернёт "
+                              "ненулевой код и при провале порога, и при любой ошибке."),
+    "profile.api_errors_h": ("Ошибки приходят JSON-объектом <code>error</code> с полями "
+                             "<code>code</code> и <code>message</code>. Код постоянный, на него можно "
+                             "опираться в скриптах; текст — на языке сайта."),
+    "profile.api_err_status": "HTTP",
+    "profile.api_err_code": "code",
+    "profile.api_err_msg": "message",
     "profile.api_create_note": ("Создайте ключ, чтобы вызывать <code>{url}</code> из CI. Анализ по API "
                                 "идёт в приватном режиме — проекты не логируются."),
     "profile.api_create": "Создать API-ключ",
+    # ошибки API: текст на языке домена, а `code` в ответе не переводится и не меняется —
+    # на него завязаны скрипты пользователей в CI
+    "api.err.no_api_key": "Передайте ключ в заголовке X-Api-Key.",
+    "api.err.invalid_api_key": "Ключ не найден или отозван.",
+    "api.err.plan_required": "API доступен на плане Pro и выше, а подписка не активна.",
+    "api.err.bad_param": "Параметр {name} должен быть целым числом от 0, а получено «{value}».",
+    "api.err.empty": "Пустое тело: пришлите экспорт PLCopenXML или CODESYS .export.",
+    "api.err.too_large": "Файл больше лимита {limit}.",
+    "api.err.parse_error": "Не удалось разобрать XML: {e}.",
+    "api.err.not_plcopen": ("Это не экспорт PLCopenXML и не CODESYS .export: корень должен быть "
+                            "<project> в пространстве имён PLCopen или <ExportFile>."),
+    "api.unit_mb": "{n} МБ",
+    "api.err.not_found": "Такого адреса в API нет. Анализ: POST /api/v1/analyze.",
+    "api.err.method_not_allowed": "Метод {method} здесь не поддерживается. Анализ: POST /api/v1/analyze.",
+    "api.err.internal": "Внутренняя ошибка сервера. Мы уже знаем о ней; повторите запрос позже.",
+    # страницы ошибок сайта (templates/error.html)
+    "errpage.code": "Ошибка {code}",
+    "errpage.go_home": "На главную",
+    "errpage.go_rules": "Справочник правил",
+    "errpage.go_demo": "Демо-отчёт",
+    "errpage.go_contact": "Написать нам",
+    "errpage.400.h": "Запрос не понят",
+    "errpage.400.text": "Сервер не смог разобрать запрос. Обновите страницу и попробуйте ещё раз.",
+    "errpage.csrf.h": "Форма устарела",
+    "errpage.csrf.text": ("Страница была открыта слишком долго или в другой вкладке вы вышли из "
+                          "аккаунта. Обновите страницу и отправьте форму заново."),
+    "errpage.403.h": "Доступ закрыт",
+    "errpage.403.text": "У этой учётной записи нет доступа к странице. Если это ошибка, напишите нам.",
+    "errpage.404.h": "Страница не найдена",
+    "errpage.404.text": ("Такой страницы нет: возможно, ссылка устарела или в адресе опечатка. "
+                         "Начните с главной или со справочника правил."),
+    "errpage.405.h": "Так эту страницу не открыть",
+    "errpage.405.text": ("Адрес существует, но не принимает такой запрос. Скорее всего, форму "
+                         "отправили по старой ссылке: откройте страницу заново."),
+    "errpage.413.h": "Файл больше лимита",
+    "errpage.413.text": ("На сайт можно загрузить файл до {limit}. Крупный проект проверьте "
+                         "локальной версией: она работает на вашем компьютере, без лимита и без "
+                         "отправки файла. <a href=\"https://github.com/caspershes/plc-lint/releases/latest\" "
+                         "rel=\"noopener\">Скачать для Windows</a>, а на Linux и macOS: "
+                         "<code>python cli.py project.xml</code>."),
+    "errpage.429.h": "Слишком много запросов",
+    "errpage.429.text": "Запросов было слишком много подряд. Подождите минуту и повторите.",
+    "errpage.500.h": "Что-то сломалось у нас",
+    "errpage.500.text": ("Ошибка на стороне сервера, ваши действия тут ни при чём. Мы уже знаем "
+                         "о ней. Попробуйте ещё раз чуть позже."),
+    "errpage.other.h": "Не получилось",
+    "errpage.other.text": "Запрос не выполнен. Вернитесь на главную и попробуйте ещё раз.",
+    "api.unit_kb": "{n} КБ",
     "profile.rep_version_na": "версия н/д",
     "profile.rep_pou": "POU",
     "profile.chip_high": "крит. {n}",
@@ -1286,12 +1347,73 @@ STRINGS = {
     "profile.api_reissue_confirm": "The old key will stop working. Generate a new one?",
     "profile.api_revoke": "revoke",
     "profile.api_example": "Example: run an export and fail the build if score &lt; 70 or there are critical findings:",
-    "profile.api_body_note": ("Body: raw XML (<code>--data-binary</code>) or a multipart field "
-                              "<code>plcopen</code>. Thresholds (optional): <code>min_score</code>, "
-                              "<code>max_high</code>, <code>max_medium</code>. Response: a JSON report with a <code>gate.passed</code> field; <code>jq -e</code> returns a "
-                              "non-zero code on failure."),
+    "profile.api_body_note": ("Body: the raw file (<code>--data-binary</code>) or a multipart field "
+                              "<code>plcopen</code>, either a PLCopenXML export or a CODESYS "
+                              "<code>.export</code> (the format is detected from the content), up to "
+                              "{limit}. The project name in the report is the file name; for a raw body "
+                              "pass it as the <code>filename</code> parameter. Thresholds (optional): "
+                              "<code>min_score</code>, <code>max_high</code>, <code>max_medium</code>, whole "
+                              "numbers of 0 or more (otherwise the reply is <code>bad_param</code>). "
+                              "Profiles: <code>profiles=heating</code>, <code>profiles=plcopen-naming</code> "
+                              "(the parameter can be repeated). On the Team plan your team rule set is "
+                              "applied. Response: JSON with <code>project</code>, <code>score</code>, "
+                              "<code>summary</code> (high/medium/low), <code>findings</code> and "
+                              "<code>gate</code> (<code>passed</code>, <code>reasons</code>); "
+                              "<code>jq -e</code> returns a non-zero code both when a threshold fails "
+                              "and on any error."),
+    "profile.api_errors_h": ("Errors come as a JSON object <code>error</code> with <code>code</code> "
+                             "and <code>message</code>. The code is stable, so scripts can rely on it; "
+                             "the message follows the site language."),
+    "profile.api_err_status": "HTTP",
+    "profile.api_err_code": "code",
+    "profile.api_err_msg": "message",
     "profile.api_create_note": ("Create a key to call <code>{url}</code> from CI. API analysis runs in private mode: projects are not logged."),
     "profile.api_create": "Create API key",
+    "api.err.no_api_key": "Pass the key in the X-Api-Key header.",
+    "api.err.invalid_api_key": "The key was not found or has been revoked.",
+    "api.err.plan_required": "The API is available on the Pro plan and above; the subscription is not active.",
+    "api.err.bad_param": "Parameter {name} must be a whole number of 0 or more; got \"{value}\".",
+    "api.err.empty": "Empty body: send a PLCopenXML export or a CODESYS .export file.",
+    "api.err.too_large": "The file exceeds the {limit} limit.",
+    "api.err.parse_error": "Could not parse XML: {e}.",
+    "api.err.not_plcopen": ("Not a PLCopenXML export or a CODESYS .export: the root must be "
+                            "<project> in the PLCopen namespace, or <ExportFile>."),
+    "api.unit_mb": "{n} MB",
+    "api.err.not_found": "No such API address. Analysis: POST /api/v1/analyze.",
+    "api.err.method_not_allowed": "Method {method} is not allowed here. Analysis: POST /api/v1/analyze.",
+    "api.err.internal": "Internal server error. We already know about it; please retry later.",
+    "errpage.code": "Error {code}",
+    "errpage.go_home": "Home",
+    "errpage.go_rules": "Rule reference",
+    "errpage.go_demo": "Demo report",
+    "errpage.go_contact": "Contact us",
+    "errpage.400.h": "Request not understood",
+    "errpage.400.text": "The server could not read the request. Reload the page and try again.",
+    "errpage.csrf.h": "The form has expired",
+    "errpage.csrf.text": ("The page was open too long, or you signed out in another tab. Reload "
+                          "the page and submit the form again."),
+    "errpage.403.h": "Access denied",
+    "errpage.403.text": "This account has no access to the page. If that looks wrong, contact us.",
+    "errpage.404.h": "Page not found",
+    "errpage.404.text": ("There is no such page: the link may be outdated or the address has a "
+                         "typo. Start from the home page or the rule reference."),
+    "errpage.405.h": "This page can't be opened that way",
+    "errpage.405.text": ("The address exists but does not accept this kind of request. Most likely "
+                         "a form was sent from an old link: open the page again."),
+    "errpage.413.h": "The file is over the limit",
+    "errpage.413.text": ("The site accepts files up to {limit}. Check a large project with the "
+                         "local version: it runs on your computer, with no limit and without "
+                         "sending the file anywhere. <a href=\"https://github.com/caspershes/plc-lint/releases/latest\" "
+                         "rel=\"noopener\">Download for Windows</a>; on Linux and macOS: "
+                         "<code>python cli.py project.xml</code>."),
+    "errpage.429.h": "Too many requests",
+    "errpage.429.text": "Too many requests in a row. Wait a minute and try again.",
+    "errpage.500.h": "Something broke on our side",
+    "errpage.500.text": ("A server error, not something you did. We already know about it. "
+                         "Please try again a bit later."),
+    "errpage.other.h": "That didn't work",
+    "errpage.other.text": "The request was not completed. Go back to the home page and try again.",
+    "api.unit_kb": "{n} KB",
     "profile.rep_version_na": "version n/a",
     "profile.rep_pou": "POUs",
     "profile.chip_high": "crit. {n}",
