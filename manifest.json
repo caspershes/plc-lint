@@ -1,0 +1,30 @@
+{
+  "manifest_version": "0.3",
+  "name": "plc-lint",
+  "display_name": "PLC Lint",
+  "version": "1.5.0",
+  "description": "Static analysis for PLC code: CODESYS 3.5 / 4, PLCopen XML, IEC 61131-3 Structured Text.",
+  "long_description": "Lets an AI assistant check the PLC code it writes or edits. 56 rules: uncalled timers, division by zero, array index out of range, truncated setpoints, disabled watchdog, undeclared variables and more. Reads PLCopen XML, CODESYS .export files and CODESYS 4 project folders (.fbsdev) without export. Runs fully offline, standard library only, no network calls.",
+  "author": {"name": "DRAK-ON", "email": "alex@drak-on.com", "url": "https://plc-linter.com"},
+  "repository": {"type": "git", "url": "https://github.com/caspershes/plc-lint"},
+  "homepage": "https://plc-linter.com/codesys-4",
+  "documentation": "https://github.com/caspershes/plc-lint#use-with-ai-assistants-mcp",
+  "license": "MIT",
+  "keywords": ["plc", "codesys", "iec-61131-3", "structured-text", "static-analysis", "plcopen"],
+  "server": {
+    "type": "python",
+    "entry_point": "server/mcp_server.py",
+    "mcp_config": {
+      "command": "python3",
+      "args": ["${__dirname}/server/mcp_server.py"],
+      "platform_overrides": {"win32": {"command": "python"}}
+    }
+  },
+  "tools": [
+    {"name": "lint_file", "description": "Analyze a PLCopen XML file, a CODESYS .export file or a CODESYS 4 .fbsdev project folder"},
+    {"name": "lint_st", "description": "Analyze a piece of IEC 61131-3 Structured Text"},
+    {"name": "list_rules", "description": "List all rules with id, severity and title"},
+    {"name": "explain_rule", "description": "What a rule checks, how to fix it, link to its page"}
+  ],
+  "compatibility": {"platforms": ["darwin", "win32", "linux"], "runtimes": {"python": ">=3.9"}}
+}

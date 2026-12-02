@@ -197,6 +197,10 @@ replaced by one that raises).
 It speaks MCP revision 2026-07-28 and the earlier revisions with the `initialize`
 handshake. `PLC_LINT_LANG=ru` switches findings to Russian.
 
+It is also listed in the [official MCP Registry](https://registry.modelcontextprotocol.io) as
+`io.github.caspershes/plc-lint`, and each release carries a one-click bundle for Claude
+Desktop: [`plc-lint-mcp.mcpb`](https://github.com/caspershes/plc-lint/releases/latest).
+
 **Claude Code**
 
 ```
