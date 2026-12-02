@@ -1,0 +1,6 @@
+{attribute 'qualified_only'}
+NAMESPACE GVL_Plant
+VAR_GLOBAL
+    pLevel : INT;
+END_VAR
+END_NAMESPACE

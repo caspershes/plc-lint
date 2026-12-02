@@ -1,0 +1,6 @@
+TYPE ST_Pump :
+STRUCT
+    iSpeed : INT;
+    wState : WORD;
+END_STRUCT
+END_TYPE

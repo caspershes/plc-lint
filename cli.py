@@ -19,6 +19,9 @@ PLC Lint — локальная проверка экспорта PLCopenXML. Ф
     plc-lint p.xml --json --html          JSON и HTML рядом с файлом
     plc-lint p.xml --fail-on high         код возврата 1, если есть высокие
     plc-lint p.xml --profile heating      отраслевой профиль (heating, plcopen-naming)
+    plc-lint Machine.fbsdev               проект CODESYS 4 прямо из папки, без выгрузки
+    plc-lint Plant.fbsws                  проекты рабочей области CODESYS 4
+    plc-lint .                            каталог: *.xml, *.export и папки .fbsdev рекурсивно
 
 В Windows файл можно просто перетащить мышью на plc-lint.exe — отчёт откроется
 в браузере, окно консоли дождётся Enter.
@@ -34,6 +37,7 @@ import webbrowser
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import c4_project  # noqa: E402
 import engine  # noqa: E402
 import export_file  # noqa: E402
 import i18n  # noqa: E402
@@ -151,6 +155,11 @@ def render_html(report, filename, lang):
     groups = {s: [f for f in report.findings if f.severity == s] for s in SEV_ORDER}
 
     parts = []
+    if getattr(report, "notes", None):
+        head = "Не разобрано" if lang == "ru" else "Not analyzed"
+        parts.append(f'<h2 class="medium">{esc(head)} — {len(report.notes)}</h2>'
+                     + "".join(f'<div class="f medium"><div class="w">{esc(n)}</div></div>'
+                               for n in report.notes))
     if not report.findings:
         parts.append('<div class="none"><b>' + esc(i18n.t("report.none_big", lang)) + "</b><br>"
                      + '<span class="meta">' + esc(i18n.t("report.none_sub", lang)) + "</span></div>")
@@ -162,6 +171,8 @@ def render_html(report, filename, lang):
             where = esc(f.pou or "")
             if f.line:
                 where += f":{f.line}"
+            if getattr(f, "file", ""):
+                where = esc(f"{f.pou} — {source_path(f, filename)}" + (f":{f.line}" if f.line else ""))
             block = [f'<div class="f {sev}"><div class="t">{esc(f.title)}</div>',
                      f'<div class="w">{where}</div>']
             if f.detail:
@@ -194,7 +205,7 @@ def render_html(report, filename, lang):
 
     return _HTML.substitute(
         lang=lang, title=f"{txt[0]} — {esc(report.name)}", h1=f"{txt[1]}: {esc(report.name)}",
-        filename=esc(os.path.basename(filename)), meta=esc(meta), privacy=esc(txt[2]),
+        filename=esc(os.path.basename(filename.rstrip("/\\"))), meta=esc(meta), privacy=esc(txt[2]),
         score=score, scls="good" if score >= 85 else ("mid" if score >= 60 else "bad"),
         score_head=f"{txt[3]}: {score}/100", score_sub=esc(txt[4]),
         body="\n".join(parts), foot=txt[5])
@@ -219,6 +230,7 @@ def print_report(report, path, lang, quiet=False):
     print(line)
     print()
 
+    _print_notes(report, lang)
     if not report.findings:
         print("  " + c(i18n.t("report.none_big", lang), "ok"))
         return
@@ -232,6 +244,9 @@ def print_report(report, path, lang, quiet=False):
             where = f.pou or ""
             if f.line:
                 where += f":{f.line}"
+            if getattr(f, "file", ""):
+                # проект CODESYS 4: файл:строка — по ним редактор и терминал переходят к месту
+                where = f"{f.pou} — {source_path(f, path)}" + (f":{f.line}" if f.line else "")
             print(f"    • {f.title}" + (c(f"  [{where}]", "dim") if where else ""))
             if not quiet:
                 if f.detail:
@@ -243,20 +258,70 @@ def print_report(report, path, lang, quiet=False):
         print()
 
 
+def _print_notes(report, lang):
+    """Что в проекте не разобрано. Молчать нельзя: «0 находок» на непрочитанном файле
+    выглядело бы как «файл проверен и чист»."""
+    if not getattr(report, "notes", None):
+        return
+    head = "Не разобрано" if lang == "ru" else "Not analyzed"
+    print(c(f"  {head} ({len(report.notes)}):", "medium"))
+    for n in report.notes:
+        print(c(f"    – {n}", "dim"))
+    print()
+
+
 # ---------- сборка ----------
 
 def expand(paths):
     """Разворачивает каталоги и маски. cmd.exe не раскрывает *.xml сам — это делает
-    программа, иначе пакетный вызов в Windows молча проверяет один файл с именем «*.xml»."""
+    программа, иначе пакетный вызов в Windows молча проверяет один файл с именем «*.xml».
+
+    Проект CODESYS 4 — это папка `.fbsdev`, а не файл: она идёт в список целиком. Рабочая
+    область `.fbsws` разворачивается в свои проекты. Внутрь папки проекта поиск *.xml не
+    заглядывает: там лежит XML кэша описаний устройств, и он не экспорт PLCopen."""
     out = []
     for p in paths:
-        if os.path.isdir(p):
+        if c4_project.is_project(p) or c4_project.is_workspace(p):
+            out.extend(c4_project.find_projects(p))
+        elif os.path.isdir(p):
+            found = c4_project.find_projects(p)
             for pat in ("*.xml", "*.export"):
-                out.extend(sorted(glob.glob(os.path.join(p, "**", pat), recursive=True)))
+                found.extend(f for f in glob.glob(os.path.join(p, "**", pat), recursive=True)
+                             if not c4_project.inside_project(f))
+            out.extend(sorted(found))
         elif any(ch in p for ch in "*?["):
             out.extend(sorted(glob.glob(p, recursive=True)))
         else:
             out.append(p)
+    seen, uniq = set(), []
+    for p in out:                 # каталог и рабочая область могут назвать один проект дважды
+        key = os.path.realpath(p)
+        if key not in seen:
+            seen.add(key)
+            uniq.append(p.rstrip("/\\") if c4_project.is_project(p) else p)
+    return uniq
+
+
+def source_path(finding, path):
+    """Путь к исходному файлу находки от текущего каталога — для `file=` в аннотациях
+    GitHub и для перехода из редактора. Есть только у проектов CODESYS 4: в XML строка
+    находки — строка тела POU, а не строка файла."""
+    if not getattr(finding, "file", ""):
+        return ""
+    full = os.path.join(path, finding.file)
+    try:
+        rel = os.path.relpath(full)
+    except ValueError:                    # другой диск в Windows
+        rel = full
+    return rel.replace(os.sep, "/")
+
+
+def _finding_json(f, path):
+    out = {"rule": f.rule, "severity": f.severity, "title": f.title,
+           "pou": f.pou, "line": f.line, "detail": f.detail}
+    src = source_path(f, path)
+    if src:
+        out["source"] = src            # строка line — строка в этом файле
     return out
 
 
@@ -301,7 +366,8 @@ def main(argv=None):
     # `plc-lint --html p.xml`: argparse отдал файл в значение --html. Вход
     # перезаписывать отчётом нельзя — возвращаем его в список файлов.
     if args.html and args.html is not _HTML_BESIDE and not args.files \
-            and os.path.splitext(args.html)[1].lower() in (".xml", ".export") \
+            and os.path.splitext(args.html.rstrip("/\\"))[1].lower() in (
+                ".xml", ".export", ".fbsdev", ".fbsws") \
             and os.path.exists(args.html):
         args.files, args.html = [args.html], _HTML_BESIDE
 
@@ -323,11 +389,17 @@ def main(argv=None):
     results, worst, failed = [], "none", False
     for path in files:
         try:
-            with open(path, "rb") as fh:
-                data = fh.read()
+            if c4_project.is_project(path):
+                report = engine.analyze_c4(path, profiles=args.profile, lang=lang)
+                data = None
+            else:
+                with open(path, "rb") as fh:
+                    data = fh.read()
             # .export — другой формат (дерево устройств и экраны), и у него свои правила.
             # Опознаём по содержимому, а не по расширению: экспорт сохраняют и как .xml.
-            if export_file.looks_like_export(data[:400]):
+            if data is None:
+                pass
+            elif export_file.looks_like_export(data[:400]):
                 report = engine.analyze_export(path, profiles=args.profile, lang=lang)
             else:
                 report = engine.analyze(data, profiles=args.profile, lang=lang)
@@ -354,7 +426,7 @@ def main(argv=None):
 
         if want_html:
             dst = args.html if (args.html and args.html is not _HTML_BESIDE and len(files) == 1) \
-                else os.path.splitext(path)[0] + "-report.html"
+                else os.path.splitext(path.rstrip("/\\"))[0] + "-report.html"
             try:
                 with open(dst, "w", encoding="utf-8") as fh:
                     fh.write(render_html(report, path, lang))
@@ -366,17 +438,16 @@ def main(argv=None):
                 print(f"не удалось записать HTML: {e}", file=sys.stderr)
 
     if args.json:
-        print(json.dumps([{
+        print(json.dumps([dict({
             "file": os.path.basename(p),
             "project": r.name,
             "score": engine.quality_score(r),
             "pou_count": r.pou_count,
             "summary": r.summary,
             "rule_counts": engine.rule_counts(r),
-            "findings": [{"rule": f.rule, "severity": f.severity, "title": f.title,
-                          "pou": f.pou, "line": f.line, "detail": f.detail}
-                         for f in r.findings],
-        } for p, r in results], ensure_ascii=False, indent=2))
+            "findings": [_finding_json(f, p) for f in r.findings],
+        }, **({"notes": r.notes} if r.notes else {})) for p, r in results],
+            ensure_ascii=False, indent=2))
 
     if dragged:
         try:

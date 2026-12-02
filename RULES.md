@@ -1,11 +1,11 @@
 # PLC Lint rule reference
 
-**55 checks.** Each entry says what it reads and how to fix it, and links to its page with a bad and a fixed code example. All pages: [plc-linter.com/rules](https://plc-linter.com/rules). Run the checks on your own export at [plc-linter.com](https://plc-linter.com), or on the [example project](examples/).
+**56 checks.** Each entry says what it reads and how to fix it, and links to its page with a bad and a fixed code example. All pages: [plc-linter.com/rules](https://plc-linter.com/rules). Run the checks on your own export at [plc-linter.com](https://plc-linter.com), or on the [example project](examples/).
 
 Severity: 🔴 high · 🟠 medium · ⚪ low.
 
 
-## 🔴 High (23)
+## 🔴 High (24)
 
 ### `always-false-condition` · Condition can never be true
 **Reads:** A condition that becomes identically false (or identically true) once same-scan assignments are substituted. The classic shape: one program derives a command from a sensor, another checks the alarm “command present but sensor absent”, and substitution turns it into `NOT X AND X`, i.e. FALSE for any X. The alarm physically cannot fire: it is listed in the log, but there is no protection. The eye does not catch it because the assignment and the check live in different POUs, with the PLC_PRG call order between them. The rule substitutes only what is known for certain within the scan: the assignment must cover every execution path, and the source program must be called earlier. If a variable is assigned in several branches, every value is substituted and the rule fires only when the result is constant for all of them.
@@ -205,6 +205,16 @@ Severity: 🔴 high · 🟠 medium · ⚪ low.
 **Fix:**
 - Check the spelling against the GVL declaration (case, underscores, digits).
 - If the variable is really needed, add it to the GVL with a type and a comment.
+
+### `undeclared-variable` · Undeclared variable
+**Reads:** A variable is used in a POU body but is declared neither in that POU nor among the project POUs and types. A CODESYS 3 export with such a name cannot exist, because the project does not compile. A CODESYS 4 project, though, is a folder of files under git, and an unbuilt change slips into the repository easily: a misspelled name, a forgotten declaration, an LD contact wired to a signal that does not exist. The rule runs on CODESYS 4 projects (.fbsdev) only. If the project contains objects whose format is not supported yet (for example, global variable lists), the check is skipped entirely to avoid false findings, and the report says so.
+
+**Example and details:** https://plc-linter.com/rules/undeclared-variable
+
+**Fix:**
+- Check the spelling against the declaration: case does not matter, underscores and digits do.
+- If the variable is needed, declare it in a VAR block of the POU with a type and a comment.
+- Build the application with `c4-cli bootapp compile` in CI before the check: the compiler confirms the finding with its own error.
 
 ### `unreachable-branch` · Unreachable IF/ELSIF branch
 **Reads:** IF x<T … ELSIF x>=T …: the second branch covers the whole remaining range, so the following ELSIF branches never execute (a classic weather-curve mistake).

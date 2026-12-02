@@ -95,6 +95,28 @@ jobs:
           fail-on: none
           html: 'true'
 
+      # Проект CODESYS 4 прямо из папки (.fbsdev): Action находит его сам, а аннотации
+      # идут с file= и строкой исходного файла, чтобы GitHub ставил их на строку в diff.
+      - id: c4
+        uses: ./
+        continue-on-error: true
+        with:
+          path: ${{ steps.fx.outputs.dir }}c4/ld_bugs.fbsdev
+          fail-on: high
+
+      - name: Проверки CODESYS 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ "${{ steps.c4.outcome }}" = "failure" ] || { echo "ожидался провал: в ld_bugs есть high"; exit 1; }
+          [ "${{ steps.c4.outputs.files }}" = "1" ] || { echo "разобран не один проект"; exit 1; }
+          json="${{ steps.c4.outputs.json }}"
+          grep -q '"source": ".*bugs.prg.ld"' "$json" || { echo "у находок нет исходного файла"; exit 1; }
+          GITHUB_OUTPUT=/dev/null python ci/summary.py "$json" --no-summary > "$RUNNER_TEMP/ann.txt"
+          grep -q '^::error file=.*bugs.prg.ld,line=[0-9]' "$RUNNER_TEMP/ann.txt" \
+            || { echo "аннотации без file= и строки"; cat "$RUNNER_TEMP/ann.txt"; exit 1; }
+          echo "аннотаций с file=: $(grep -c '::.* file=' "$RUNNER_TEMP/ann.txt")"
+
   # Тот же прогон, но Action берётся так, как его подключает пользователь: по тегу.
   # Работает и в основном репозитории, и в публичной выкладке: caspershes/plc-lint
   # открытый, фикстура ищется в обоих местах, как в job выше.

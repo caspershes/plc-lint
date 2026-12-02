@@ -156,6 +156,46 @@ for lg, word in (("ru", "файлов не пишет"), ("en", "writes no files
                          capture_output=True, text=True, timeout=120)
     check(word in res.stdout, f"--help --lang {lg}: про --json сказано, что файлов нет")
 
+print("9. проект CODESYS 4 прямо из папки: файл и строка исходника")
+C4 = next((p for p in (os.path.join(HERE, "fixtures", "c4"), os.path.join(ROOT, "examples", "c4"))
+           if os.path.isdir(p)), None)
+if check(C4 is not None, "синтетика CODESYS 4 на месте"):
+    socket.socket = _NoNetwork
+    try:
+        out2 = io.StringIO()
+        _stdout, sys.stdout = sys.stdout, out2
+        try:
+            code = cli.main([os.path.join(C4, "ld_bugs.fbsdev"), "--json", "--lang", "ru"])
+        finally:
+            sys.stdout = _stdout
+        check(True, ".fbsdev разобран под запретом сети")
+    except AssertionError as e:
+        check(False, str(e))
+        code = None
+    finally:
+        socket.socket = _real_socket
+    try:
+        item = json.loads(out2.getvalue())[0]
+        src = [f for f in item["findings"] if f.get("source")]
+        check(item["file"] == "ld_bugs.fbsdev" and src, "у находок есть исходный файл (source)")
+        f0 = next((f for f in src if f["rule"] == "div-by-zero"), None)
+        if check(f0 is not None, "деление на ноль в LD найдено"):
+            path = f0["source"] if os.path.isabs(f0["source"]) else os.path.join(os.getcwd(), f0["source"])
+            line = open(path, encoding="utf-8").read().split("\n")[f0["line"] - 1]
+            check('"Block"' in line, f"source:line ведёт на блок DIV в JSON ({f0['source']}:{f0['line']})")
+        check(any("FutureElement" in n for n in item.get("notes", [])), "неразобранный элемент LD — в notes")
+    except (json.JSONDecodeError, IndexError, KeyError) as e:
+        check(False, f"JSON по проекту CODESYS 4 не разобран: {e}")
+    res = subprocess.run([sys.executable, os.path.join(ROOT, "cli.py"), C4, "--json"],
+                         capture_output=True, text=True, timeout=120)
+    names = sorted(r["file"] for r in json.loads(res.stdout or "[]"))
+    check(names == ["ld_bugs.fbsdev", "ld_cells.fbsdev", "st_bugs.fbsdev", "st_clean.fbsdev"],
+          f"каталог: проекты .fbsdev найдены, XML внутри них не тронут ({names})")
+    res = subprocess.run([sys.executable, os.path.join(ROOT, "cli.py"), os.path.join(C4, "plant.fbsws"),
+                          "--json"], capture_output=True, text=True, timeout=120)
+    check([r["file"] for r in json.loads(res.stdout or "[]")] == ["st_bugs.fbsdev"],
+          "рабочая область .fbsws → её проекты")
+
 print()
 print("CLI LOCAL OK" if not fail else f"CLI LOCAL: {fail} провал(ов)")
 sys.exit(1 if fail else 0)

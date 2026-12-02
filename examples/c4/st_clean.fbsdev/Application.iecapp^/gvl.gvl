@@ -1,0 +1,7 @@
+{attribute 'qualified_only'}
+NAMESPACE gvl
+VAR_GLOBAL
+    gLevel : INT;
+    gAlarm : BOOL;
+END_VAR
+END_NAMESPACE

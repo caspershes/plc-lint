@@ -46,7 +46,7 @@ Real findings from 8 real boiler-house projects (CODESYS 3.5 SP17, scores 62–8
 Plus hygiene: magic numbers, dead POUs, bloated routines, missing comments,
 naming-standard profiles, device/IO-mapping summary.
 
-**All 55 rules, with what each one reads and how to fix it: [RULES.md](RULES.md).**
+**All 56 rules, with what each one reads and how to fix it: [RULES.md](RULES.md).**
 Each rule also has its own page with a bad and a fixed code example: [plc-linter.com/rules](https://plc-linter.com/rules).
 A known-bad project you can upload yourself, with every expected finding listed:
 [examples/](examples/).
@@ -78,6 +78,31 @@ duplicate-Modbus-address rules stay silent there, so run the PLCopenXML export t
 need those. How the format is parsed, and the three things that cost time:
 [docs/export-format.md](docs/export-format.md).
 
+## CODESYS 4: check right from the project folder
+
+CODESYS 4 keeps a project as a folder of text files in git, and it has no static analysis
+of its own yet. PLC Lint reads that folder directly, with no export step:
+
+```
+python cli.py Machine.fbsdev      # one project
+python cli.py Plant.fbsws         # every project of a workspace
+python cli.py .                   # a repository: .fbsdev folders are found recursively
+```
+
+All rules run on it. Structured Text is read as is, and Ladder networks are translated
+into the equivalent ST (contacts in series and in parallel, negated and edge contacts,
+coils, set/reset, blocks with EN/ENO, jumps), so the logic rules see the rungs and not
+only the names. Task configuration and the device come from the project's JSON files, so
+the watchdog rule works here too. One rule exists only for this format: a variable that is
+used but declared nowhere, which CODESYS 4 would refuse to build. Findings point at the
+source file and line, e.g. `Application.iecapp^/PLC_PRG.prg.st:12`, so in GitHub Actions
+they land as annotations on the right line.
+
+Not read yet, and listed in the report as such instead of being skipped silently:
+properties, transitions, unions, aliases and ST blocks inside a Ladder network. Synthetic
+projects with every expected finding: [`examples/c4/`](examples/c4/). More:
+[plc-linter.com/codesys-4](https://plc-linter.com/codesys-4).
+
 ## Run it on your own machine
 
 Your customer's export is their intellectual property, and sending it to somebody else's
@@ -104,7 +129,7 @@ python cli.py p.xml --fail-on high       # exit code 1 if there are high-severit
 python cli.py p.xml --profile heating    # optional rule profiles: heating, plcopen-naming
 ```
 
-The report is identical to the hosted one: same 55 rules, same engine file. What the
+The report is identical to the hosted one: same 56 rules, same engine file. What the
 hosted version adds: sharing a link, history across builds, diffs between two exports,
 the acceptance protocol and the signed certificate. What only the local version does:
 `.export`, the same rules plus the five device-and-visualisation checks above. A 30 MB
@@ -152,16 +177,61 @@ Without GitHub, the exit code does the same job anywhere:
 - run: python cli.py exports/*.xml --fail-on high --no-html
 ```
 
+## Use with AI assistants (MCP)
+
+An AI assistant writes Structured Text with the same mistakes a person makes: a timer
+declared and never called, a division by zero, an index one past the end of the array.
+The compiler accepts it, so the assistant never finds out. `mcp_server.py` lets it check
+its own code: it is a [Model Context Protocol](https://modelcontextprotocol.io) server over
+stdio, standard library only, and it makes no network calls
+([`tests/mcp_server.py`](tests/mcp_server.py) runs the whole exchange with `socket`
+replaced by one that raises).
+
+| tool | input | returns |
+|---|---|---|
+| `lint_file` | path to a PLCopen XML file, a CODESYS `.export` file or a CODESYS 4 `.fbsdev` folder | findings as JSON: rule, severity, POU, line, fix steps, rule page link |
+| `lint_st` | a piece of Structured Text: whole POUs or a program body | the same, line numbers counted from the start of each POU body |
+| `list_rules` | | every rule with id, severity and title |
+| `explain_rule` | a rule id | what it checks, how to fix, link to its page on plc-linter.com |
+
+It speaks MCP revision 2026-07-28 and the earlier revisions with the `initialize`
+handshake. `PLC_LINT_LANG=ru` switches findings to Russian.
+
+**Claude Code**
+
+```
+claude mcp add plc-lint -- python3 /path/to/plc-lint/mcp_server.py
+```
+
+**Claude Desktop** (`claude_desktop_config.json`) **or Cursor** (`.cursor/mcp.json`)
+
+```json
+{
+  "mcpServers": {
+    "plc-lint": {
+      "command": "python3",
+      "args": ["/path/to/plc-lint/mcp_server.py"]
+    }
+  }
+}
+```
+
+Using CODESYS 4? It has no static analysis of its own yet; see
+[plc-linter.com/codesys-4](https://plc-linter.com/codesys-4).
+
 ## What's in this repository
 
 | | |
 |---|---|
-| `engine.py` | the analyzer: parser + all 55 rules |
+| `engine.py` | the analyzer: parser + all 56 rules |
 | `i18n.py` | rule titles, explanations and fixes (EN/RU) |
 | `cli.py` | local runner: console + HTML + JSON |
+| `c4_project.py` | reader for CODESYS 4 project folders (`.fbsdev`, `.fbsws`) |
+| `mcp_server.py` | MCP server: lets an AI assistant lint its own code |
 | `action.yml` | GitHub Action: the same analysis inside a CI pipeline |
 | `ci/summary.py` | turns the JSON report into the Actions job summary |
 | `tests/cli_local.py` | proves the local run never touches the network |
+| `tests/mcp_server.py`, `tests/c4_project.py` | the MCP exchange (offline too) and the CODESYS 4 reader |
 | `examples/` | a known-bad project with every expected finding listed |
 | `RULES.md` | the full rule reference, generated from the engine |
 
@@ -170,7 +240,8 @@ MIT licensed. Fork it, vendor it, wire it into your own pipeline.
 ## Honest limits (because trust is the whole point)
 
 - **ST** is analyzed line-by-line.
-- **Graphical languages (CFC/LD/FBD/SFC)** are covered by **name occurrence** plus
+- **CODESYS 4 Ladder** is translated into ST, so its logic is analyzed like ST.
+- **Graphical languages in PLCopenXML exports (CFC/LD/FBD/SFC)** are covered by **name occurrence** plus
   a couple of precise graph checks (literal-0 divisor in DIV/MOD). Graphical
   **logic is not analyzed**, and the report says so, per project.
 - It's **static analysis**. It does **not** replace commissioning, FAT, or checking

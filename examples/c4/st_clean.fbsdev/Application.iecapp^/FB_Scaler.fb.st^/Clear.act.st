@@ -1,0 +1,3 @@
+ACTION Clear
+iOut := 0;
+END_ACTION

@@ -3809,6 +3809,8 @@ class Finding:
     line: Optional[int] = None
     detail: str = ""
     code: str = ""      # строка-исходник, если есть
+    file: str = ""      # исходный файл находки относительно проекта (CODESYS 4: папка .fbsdev);
+    #                     тогда и line — строка в этом файле
 
 
 @dataclass
@@ -3826,6 +3828,7 @@ class Report:
     modified: str = ""      # contentHeader@modificationDateTime — по нему определяется, какая версия новее
     units: int = 0          # для .export: сколько объектов разобрано (модулей + экранов);
     #                         у PLCopenXML размер проекта меряется в POU
+    notes: list = field(default_factory=list)   # что в проекте не разобрано («не поддержано: …»)
 
     @property
     def summary(self):
@@ -3902,6 +3905,8 @@ RULES = {
     "module-disabled": ("high", "Модуль исключён из опроса"),
     "visu-two-labels": ("medium", "Одна переменная под двумя подписями"),
     "visu-index-mismatch": ("medium", "Номер в подписи не равен индексу"),
+    # только для проекта CODESYS 4 (папка .fbsdev): исходник там не обязан быть собранным
+    "undeclared-variable": ("high", "Необъявленная переменная"),
 }
 
 
@@ -3985,6 +3990,177 @@ def analyze_export(src, profiles=None, lang="ru") -> Report:
     rep.device = {"devices": [{"name": d.name, "params": len(d.params)} for d in ex.devices],
                   "visus": [{"name": v.name, "elements": len(v.elements)} for v in ex.visus]}
     rep.units = len(ex.devices) + len(ex.visus)
+    return rep
+
+
+# ---------- CODESYS 4: необъявленные имена ----------
+# В CODESYS 3 экспорт с необъявленным именем не получить: проект не компилируется. Проект
+# CODESYS 4 — папка файлов под git, и туда легко попадает несобранная правка. Поэтому
+# правило включается только на .fbsdev, а словарь известных имён собирается из проекта.
+_C4_KEYWORDS = {
+    "if", "then", "elsif", "else", "end_if", "case", "of", "end_case", "for", "to", "by", "do",
+    "end_for", "while", "end_while", "repeat", "until", "end_repeat", "exit", "continue",
+    "return", "jmp", "and", "or", "xor", "not", "mod", "and_then", "or_else", "true", "false",
+    "this", "super", "s", "r", "ref", "__new", "__delete", "__isvalidref", "__qeuryinterface",
+    "__querypointer", "__try", "__catch", "__finally", "__endtry",
+    # типы и преобразования встречаются в коде как имена функций
+    "bool", "byte", "word", "dword", "lword", "sint", "int", "dint", "lint", "usint", "uint",
+    "udint", "ulint", "real", "lreal", "time", "ltime", "date", "time_of_day", "tod",
+    "date_and_time", "dt", "string", "wstring", "pointer", "reference", "array",
+}
+# Стандартная библиотека IEC 61131-3 и операторы CODESYS, которые пишутся как функции
+_C4_STD = {
+    "ton", "tof", "tp", "r_trig", "f_trig", "ctu", "ctd", "ctud", "rs", "sr", "sema",
+    "abs", "sqrt", "ln", "log", "exp", "expt", "sin", "cos", "tan", "asin", "acos", "atan",
+    "add", "sub", "mul", "div", "gt", "ge", "eq", "ne", "le", "lt", "move", "sel", "mux",
+    "limit", "min", "max", "shl", "shr", "rol", "ror", "trunc", "trunc_int", "adr", "bitadr",
+    "sizeof", "xsizeof", "indexof", "len", "left", "right", "mid", "concat", "insert",
+    "delete", "replace", "find", "upper_bound", "lower_bound", "ld_rising", "ld_falling",
+}
+_C4_TOKEN = re.compile(r"\d\w*|[A-Za-z_]\w*|:=|=>|\S")
+_C4_TYPED = re.compile(r"\b[A-Za-z_]\w*#[\w.:+\-]+|\b\d+#\w+")
+_C4_ADDR = re.compile(r"%[IQM][XBWDL]?[\d.*]+", re.I)
+_C4_CONV = re.compile(r"^[a-z_]+_to_[a-z_]+$")
+
+
+def heur_undeclared_var(pous, known, skip_calls=False, namespaces=None):
+    """Имя в теле POU, которого нет ни в его объявлениях, ни среди known (POU, типы,
+    значения перечислений, метки), ни в стандартной библиотеке. → [(pou, строка, имя, код)].
+    skip_calls — в проекте есть библиотеки сверх Standard: вызов `X(` может быть из них.
+    namespaces — {пространство имён GVL: {его переменные}}: `GVL_X.поле` проверяется по нему.
+    Для метода и действия pous[...]["own"] — имена, объявленные в нём самом."""
+    namespaces = namespaces or {}
+    hits = []
+    for name, d in pous.items():
+        own = {(v.get("name") or "").lower() for v, _kw in iter_vars(d["iface"])}
+        own.add(name.lower())
+        own |= d.get("own", set())
+        body = st_mask(d["body"])
+        raw_lines = d["body"].split("\n")
+        clean = _C4_ADDR.sub(lambda m: " " * len(m.group(0)),
+                             _C4_TYPED.sub(lambda m: " " * len(m.group(0)), body))
+        toks = [(m.group(0), m.start()) for m in _C4_TOKEN.finditer(clean)]
+        depth, seen = 0, set()
+        for k, (tok, pos) in enumerate(toks):
+            if tok == "(":
+                depth += 1
+                continue
+            if tok == ")":
+                depth = max(0, depth - 1)
+                continue
+            if not (tok[0].isalpha() or tok[0] == "_"):
+                continue
+            low = tok.lower()
+            prev = toks[k - 1][0] if k else ""
+            nxt = toks[k + 1][0] if k + 1 < len(toks) else ""
+            if prev == "." or prev == "^":
+                continue                              # поле структуры, метод, вход ФБ
+            if low == "gvl" and nxt == ".":
+                continue                              # gvl.* — забота правила undeclared-global
+            if low in namespaces and nxt == ".":
+                member = toks[k + 2][0] if k + 2 < len(toks) else ""
+                if member and member.lower() not in namespaces[low] \
+                        and f"{low}.{member.lower()}" not in seen:
+                    seen.add(f"{low}.{member.lower()}")
+                    ln = clean.count("\n", 0, pos) + 1
+                    hits.append((name, ln, f"{tok}.{member}",
+                                 raw_lines[ln - 1].strip() if ln <= len(raw_lines) else ""))
+                continue
+            if prev.upper() == "JMP" or (nxt == ":" and depth == 0):
+                continue                              # метка, метка CASE
+            if depth and nxt in (":=", "=>"):
+                continue                              # формальный параметр вызова
+            if low in own or low in known or low in _C4_KEYWORDS or low in _C4_STD \
+                    or _C4_CONV.match(low):
+                continue
+            if skip_calls and nxt == "(":
+                continue
+            if low in seen:
+                continue
+            seen.add(low)
+            ln = clean.count("\n", 0, pos) + 1
+            hits.append((name, ln, tok, raw_lines[ln - 1].strip() if ln <= len(raw_lines) else ""))
+    return hits
+
+
+def analyze_c4(src, profiles=None, lang="ru") -> Report:
+    """Разбор проекта CODESYS 4 прямо из папки `.fbsdev` (см. c4_project.py).
+
+    Как и .export, проект собирается в дерево В ФОРМЕ PLCopenXML и проходит обычный
+    analyze(): правила одни. Сверх этого — правило undeclared-variable (исходник CODESYS 4
+    не обязан быть собранным) и привязка каждой находки к исходному файлу: Finding.file и
+    строка в нём. Что в проекте не разобрано, перечислено в Report.notes."""
+    import c4_project
+    import export_file
+
+    proj = c4_project.read(src)
+    root = c4_project.to_plcopen(proj)
+    rep = analyze(ET.tostring(root, encoding="utf-8"), profiles=profiles, lang=lang)
+    rep.name = proj.name
+
+    gvl_unknown = any(u["key"] == "gvl" for u in proj.unsupported)
+    if gvl_unknown:
+        # глобалы объявлены в файле, который мы не читаем: «нет в GVL» было бы ложью
+        rep.findings = [f for f in rep.findings if f.rule != "undeclared-global"]
+
+    # имена могут объявлять только объекты, которые мы не читаем: GVL, интерфейсы, union…
+    blockers = sorted({u["path"].rsplit("/", 1)[-1].split(".", 1)[-1]
+                       for u in proj.unsupported
+                       if u["key"] in ("gvl", "broken")
+                       or (u["key"] == "other" and not u["path"].lower().endswith(
+                           (".settings.json", ".devdesc.xml")))})
+    if blockers:
+        proj.note("", "undeclared-skipped", what=", ".join("." + b for b in blockers))
+    else:
+        pous, _ = extract(root)
+        known = {p.name.lower() for p in proj.pous + proj.subs}
+        for tname, values in proj.types.items():
+            known.add(tname.lower())
+            known.update(v.lower() for v in values)
+        for iname, meths in proj.interfaces.items():
+            known.add(iname.lower())
+            known.update(m.lower() for m in meths)
+        namespaces = {}
+        for g in proj.gvls:
+            names = {r[0].lower() for r in g["vars"]}
+            if g["namespace"]:
+                known.add(g["namespace"].lower())
+                namespaces.setdefault(g["namespace"].lower(), set()).update(names)
+            if not g["qualified"]:
+                known.update(names)            # без qualified_only глобалы видны и без префикса
+        # методы и действия: имена их владельца плюс свои объявления, строки — файла метода
+        sub_files = {}
+        for s in proj.subs:
+            owner = pous.get(s.parent.name) if s.parent else None
+            if owner is None:
+                continue
+            _k, _n, _rt, secs = export_file.parse_declarations(s.decl)
+            key = f"{s.parent.name}.{s.name}"
+            pous[key] = {"iface": owner["iface"], "body": s.body,
+                         "own": {r[0].lower() for rows in secs.values() for r in rows} | {s.name.lower()}}
+            sub_files[key] = s.rel
+        skip_calls = any(lib.lower() != "standard" for lib in proj.libraries)
+        for nm, ln, var, code in heur_undeclared_var(pous, known, skip_calls, namespaces):
+            f = Finding(
+                rule="undeclared-variable", severity=_sev("undeclared-variable"),
+                title=i18n.rule_title(lang, "undeclared-variable"), pou=nm, line=ln, code=code,
+                detail=i18n.detail(lang, "undeclared-variable", var=var, pou=nm))
+            f.file = sub_files.get(nm, "")
+            rep.findings.append(f)
+
+    files = proj.file_of
+    for f in rep.findings:
+        if f.pou in files and not f.file:
+            f.file = files[f.pou]
+
+    rep.notes = [c4_project.unsupported_text(u, lang) for u in proj.unsupported]
+    rep.coverage["ld_to_st"] = sum(1 for p in proj.pous if p.lang == "ld")
+    if proj.device:
+        rep.device["controller_label"] = " ".join(
+            x for x in (proj.device.get("name"), proj.device.get("version")) if x)
+        rep.device["c4_device"] = proj.device
+    order = {"high": 0, "medium": 1, "low": 2}
+    rep.findings.sort(key=lambda f: (order.get(f.severity, 9), f.pou, f.line or 0, f.rule))
     return rep
 
 

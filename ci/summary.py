@@ -25,6 +25,12 @@ def esc(text):
             .replace("\n", "%0A").replace("::", ":"))
 
 
+def prop(text):
+    """Экранирование значения свойства команды (file=, title=): запятая и двоеточие
+    в нём — разделители, их нужно кодировать."""
+    return esc(text).replace(",", "%2C").replace(":", "%3A")
+
+
 def write(path_env, text):
     path = os.environ.get(path_env)
     if not path:
@@ -60,8 +66,9 @@ def main(argv):
 
     if not reports:
         # Самая частая причина: path указывает туда, где нет экспортов PLCopenXML
-        msg = ("No PLCopenXML exports were analyzed. Check the `path` input — it should "
-               "point at your export files or a directory containing them.")
+        msg = ("No PLCopenXML exports or CODESYS 4 projects were analyzed. Check the `path` "
+               "input: it should point at your export files, a .fbsdev project folder, a .fbsws "
+               "workspace or a directory containing them.")
         print(msg)
         if "--no-summary" not in flags:
             write("GITHUB_STEP_SUMMARY", f"## PLC Lint\n\n{msg}\n")
@@ -82,6 +89,8 @@ def main(argv):
     for r in reports:
         for f in r["findings"]:
             where = f"{f['pou']}:{f['line']}" if f.get("line") else (f.get("pou") or r["file"])
+            if f.get("source"):
+                where = f"{f['source']}:{f['line']}" if f.get("line") else f["source"]
             lines.append(f"- {MARK.get(f['severity'], '·')} **{f['title']}** — `{where}` "
                          f"<br>{f['detail']}")
             print(f"{f['severity']:>6}  {where:<40} {f['title']}")
@@ -91,10 +100,18 @@ def main(argv):
                     and shown[sev] < MAX_ANNOTATIONS):
                 shown[sev] += 1
                 kind = "error" if sev == "high" else "warning"
-                # Без file=: line у находки — строка внутри ST-кода POU, а не строка
-                # в XML-файле, и привязка к файлу указывала бы не туда.
-                print(f"::{kind} title=PLC Lint::{esc(r['file'])} — {esc(where)} — "
-                      f"{esc(f['title'])}: {esc(f['detail'])}")
+                src = f.get("source")
+                if src:
+                    # Проект CODESYS 4: source — исходный файл от корня репозитория, line —
+                    # строка в нём. GitHub ставит аннотацию прямо на строку в diff.
+                    loc = f"file={prop(src)}" + (f",line={int(f['line'])}" if f.get("line") else "")
+                    print(f"::{kind} {loc},title={prop('PLC Lint: ' + f['title'])}::"
+                          f"{esc(f['pou'])}: {esc(f['detail'])}")
+                else:
+                    # Без file=: в XML line у находки — строка внутри ST-кода POU, а не строка
+                    # файла экспорта, и привязка к файлу указывала бы не туда.
+                    print(f"::{kind} title=PLC Lint::{esc(r['file'])} — {esc(where)} — "
+                          f"{esc(f['title'])}: {esc(f['detail'])}")
 
     if "--no-summary" not in flags:
         if not write("GITHUB_STEP_SUMMARY", "\n".join(lines) + "\n"):

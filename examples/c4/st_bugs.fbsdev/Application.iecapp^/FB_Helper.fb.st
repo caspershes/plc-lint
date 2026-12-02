@@ -1,0 +1,9 @@
+FUNCTION_BLOCK FB_Helper
+VAR_INPUT
+    iIn : INT;
+END_VAR
+VAR_OUTPUT
+    iOut : INT;
+END_VAR
+iOut := iIn * 2;
+END_FUNCTION_BLOCK

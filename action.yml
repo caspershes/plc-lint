@@ -1,4 +1,4 @@
-# GitHub Action: проверка экспортов PLCopenXML в чужом пайплайне.
+# GitHub Action: проверка экспортов PLCopenXML и проектов CODESYS 4 (.fbsdev) в чужом пайплайне.
 #
 # Смысл ровно тот же, что у локального запуска: анализ идёт на машине пользователя
 # (раннере), экспорт никуда не отправляется. Ничего сетевого здесь нет — движок
@@ -6,7 +6,7 @@
 #
 # Файл обязан быть в корне репозитория: GitHub Marketplace ищет action.yml только там.
 name: 'PLC Lint'
-description: 'Static analysis for PLCopenXML exports (CODESYS, TwinCAT): finds bugs the compiler accepts.'
+description: 'Static analysis for PLCopenXML exports (CODESYS, TwinCAT) and CODESYS 4 project folders: finds bugs the compiler accepts.'
 author: 'PLC Lint'
 
 branding:
@@ -15,7 +15,7 @@ branding:
 
 inputs:
   path:
-    description: 'What to analyze: files, globs or directories, space-separated. Directories are searched recursively for *.xml.'
+    description: 'What to analyze: files, globs, CODESYS 4 project folders (.fbsdev), workspaces (.fbsws) or directories, space-separated. Directories are searched recursively for *.xml, *.export and .fbsdev projects.'
     required: false
     default: '.'
   fail-on:
@@ -39,7 +39,7 @@ inputs:
     required: false
     default: 'true'
   annotations:
-    description: 'Emit ::error / ::warning annotations for findings (GitHub shows at most 10 of each per step).'
+    description: 'Emit ::error / ::warning annotations for findings (GitHub shows at most 10 of each per step). For CODESYS 4 projects they point at the source file and line.'
     required: false
     default: 'true'
   python-version:

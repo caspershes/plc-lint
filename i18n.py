@@ -110,8 +110,8 @@ STRINGS = {
     # --- chrome / base ---
     "app.tagline": "бесплатный quality-report для экспортов PLCopenXML",
     # --- cli.py: справка ---
-    "cli.desc": "Локальная проверка экспорта PLCopenXML или CODESYS .export. Файл никуда не отправляется — программа не выходит в сеть.",
-    "cli.files": "файлы .xml/.export, маски или каталоги",
+    "cli.desc": "Локальная проверка экспорта PLCopenXML, CODESYS .export или проекта CODESYS 4 (папка .fbsdev). Файл никуда не отправляется — программа не выходит в сеть.",
+    "cli.files": "файлы .xml/.export, папки .fbsdev, рабочие области .fbsws, маски или каталоги",
     "cli.lang": "язык отчёта",
     "cli.profile": "дополнительный профиль правил (можно повторять)",
     "cli.html": "сохранить HTML: без значения — рядом с каждым файлом, со значением — по этому пути (один файл). По умолчанию HTML пишется рядом с файлом, а с --json не пишется вовсе",
@@ -351,6 +351,7 @@ STRINGS = {
     "trust.contact": "Вопрос про приватность →",
     "trust.link": "Что с вашим кодом",
     "rules.link": "Справочник правил",
+    "c4.link": "Статический анализ для CODESYS 4",
     "report.rule_more": "подробнее о правиле",
 
     # --- отраслевой бенчмарк ---
@@ -807,8 +808,8 @@ STRINGS = {
     # --- chrome / base ---
     "app.tagline": "free quality report for PLCopenXML exports",
     # --- cli.py: help ---
-    "cli.desc": "Local check of a PLCopenXML or CODESYS .export file. The file goes nowhere: the program never touches the network.",
-    "cli.files": ".xml/.export files, globs or directories",
+    "cli.desc": "Local check of a PLCopenXML or CODESYS .export file, or a CODESYS 4 project folder (.fbsdev). The file goes nowhere: the program never touches the network.",
+    "cli.files": ".xml/.export files, .fbsdev project folders, .fbsws workspaces, globs or directories",
     "cli.lang": "report language",
     "cli.profile": "extra rule profile (repeatable)",
     "cli.html": "save HTML: with no value, next to each input file; with a value, to that path (single file). By default HTML is written next to the file, and with --json not at all",
@@ -1040,6 +1041,7 @@ STRINGS = {
     "trust.contact": "A question about privacy →",
     "trust.link": "Your code & privacy",
     "rules.link": "Rule reference",
+    "c4.link": "Static analysis for CODESYS 4",
     "report.rule_more": "more about this rule",
 
     # --- industry benchmark ---
@@ -1492,6 +1494,7 @@ SEVERITY_LABEL = {
 ACCEPTANCE_Q = {
 "ru": {
     "undeclared-global": "Обращение к глобальной переменной, которой нет в списке глобальных ({n}). Это опечатка или переменная должна была появиться?",
+    "undeclared-variable": "Имя используется в коде, но нигде не объявлено ({n}). Это опечатка или забытое объявление?",
     "unreachable-branch": "Есть условия, которые не выполнятся ни при какой температуре ({n}). Какое поведение задумывалось в этих режимах?",
     "uncalled-timer": "Таймер объявлен, его выход используется, но сам он не запускается ({n}). Выдержка времени здесь работает?",
     "div-by-zero": "Деление, где делитель может оказаться нулём ({n}). Что произойдёт с контроллером, если это случится на объекте?",
@@ -1549,6 +1552,7 @@ ACCEPTANCE_Q = {
 },
 "en": {
     "undeclared-global": "The code references a global variable that is not in the global list ({n}). Is this a typo, or was the variable supposed to exist?",
+    "undeclared-variable": "A name is used in the code but declared nowhere ({n}). Is it a typo or a forgotten declaration?",
     "unreachable-branch": "There are conditions that will never be met at any temperature ({n}). What behaviour was intended in those modes?",
     "uncalled-timer": "A timer is declared and its output is used, but the timer itself is never started ({n}). Does the delay actually work here?",
     "div-by-zero": "A division where the divisor can be zero ({n}). What happens to the controller if that occurs on site?",
@@ -1651,6 +1655,7 @@ RULE_SHORT = {
     "uncalled-timer": "TON/TP/R_TRIG читаются, но FB не вызван",
     "unreachable-branch": "мёртвые ELSIF — классика погодного графика",
     "undeclared-global": "ссылки на глобалы без объявления в GVL",
+    "undeclared-variable": "имя в коде без объявления: опечатка или забытая переменная (CODESYS 4)",
     "family-gap": "объявлено у всех каналов, пишется у всех кроме одного",
     "param-channel-mismatch": "авария насоса 1 приходит на вход насоса 2",
     "self-enable": "стоит → нет разрешения → нет команды → стоит",
@@ -1708,6 +1713,7 @@ RULE_SHORT = {
     "uncalled-timer": "TON/TP/R_TRIG read, but the FB is never called",
     "unreachable-branch": "dead ELSIF: the classic heating-curve bug",
     "undeclared-global": "references to globals not declared in the GVL",
+    "undeclared-variable": "a name in the code with no declaration: a typo or a forgotten variable (CODESYS 4)",
     "family-gap": "declared for all four boilers, written for three",
     "param-channel-mismatch": "pump 1's alarm arrives on pump 2's input",
     "self-enable": "stopped → no permission → no command → stopped",
@@ -1766,6 +1772,7 @@ def rule_short(lang):
 RULE_HELP = {
 "ru": {
     "undeclared-global": "Ссылка gvl.<имя> не находит объявления в GVL — почти всегда опечатка; переменная молча создаётся или код не компилируется.",
+    "undeclared-variable": "Переменная используется в теле POU, но не объявлена ни в самом POU, ни среди POU и типов проекта. Экспорт CODESYS 3 с таким именем не получить: проект просто не скомпилируется. А проект CODESYS 4 — это папка файлов под git, и в репозиторий легко попадает несобранная правка: имя опечатано, переменную забыли объявить, на контакт LD вписали несуществующий сигнал. Правило работает только на проектах CODESYS 4 (.fbsdev). Если в проекте есть объекты, формат которых пока не поддержан (например, списки глобальных переменных), проверка пропускается целиком, чтобы не выдавать ложных находок, и это сказано в отчёте.",
     "unreachable-branch": "IF x<T … ELSIF x>=T … — вторая ветвь покрывает весь остаток диапазона, поэтому следующие ELSIF никогда не исполнятся (классика погодного графика).",
     "uncalled-timer": "У инстанса таймера/триггера читают .Q/.ET или пишут .IN, но сам FB не вызывается name(...) — он не тикает, выход всегда в исходном состоянии.",
     "int-division": "Деление целого на целую константу отбрасывает дробь. Нужно /N.0 или *_TO_REAL, если важна точность.",
@@ -1823,6 +1830,7 @@ RULE_HELP = {
 },
 "en": {
     "undeclared-global": "A gvl.<name> reference has no declaration in the GVL, almost always a typo; the variable is silently created or the code won't compile.",
+    "undeclared-variable": "A variable is used in a POU body but is declared neither in that POU nor among the project POUs and types. A CODESYS 3 export with such a name cannot exist, because the project does not compile. A CODESYS 4 project, though, is a folder of files under git, and an unbuilt change slips into the repository easily: a misspelled name, a forgotten declaration, an LD contact wired to a signal that does not exist. The rule runs on CODESYS 4 projects (.fbsdev) only. If the project contains objects whose format is not supported yet (for example, global variable lists), the check is skipped entirely to avoid false findings, and the report says so.",
     "unreachable-branch": "IF x<T … ELSIF x>=T …: the second branch covers the whole remaining range, so the following ELSIF branches never execute (a classic weather-curve mistake).",
     "uncalled-timer": "A timer/trigger instance is read (.Q/.ET) or written (.IN), but the FB itself is never called name(...), so it never ticks, the output stays in its initial state.",
     "int-division": "Dividing an integer by an integer constant drops the fraction. Use /N.0 or *_TO_REAL if precision matters.",
@@ -1882,6 +1890,11 @@ RULE_HELP = {
 
 RULE_FIX = {
 "ru": {
+    "undeclared-variable": [
+        "Сверьте написание с объявлением: регистр не важен, подчёркивания и цифры важны.",
+        "Если переменная нужна, объявите её в VAR-блоке POU с типом и комментарием.",
+        "Собирайте приложение `c4-cli bootapp compile` в CI до проверки: компилятор подтвердит находку своей ошибкой.",
+    ],
     "undeclared-global": [
         "Сверьте написание с объявлением в GVL (регистр, подчёркивания, цифры).",
         "Если переменная действительно нужна — добавьте её в GVL с типом и комментарием.",
@@ -2097,6 +2110,11 @@ RULE_FIX = {
     ],
 },
 "en": {
+    "undeclared-variable": [
+        "Check the spelling against the declaration: case does not matter, underscores and digits do.",
+        "If the variable is needed, declare it in a VAR block of the POU with a type and a comment.",
+        "Build the application with `c4-cli bootapp compile` in CI before the check: the compiler confirms the finding with its own error.",
+    ],
     "undeclared-global": [
         "Check the spelling against the GVL declaration (case, underscores, digits).",
         "If the variable is really needed, add it to the GVL with a type and a comment.",
@@ -2395,6 +2413,7 @@ PLAN_DESC = {
 RULE_TITLE = {
 "ru": {
     "undeclared-global": "Опечатка в имени глобала (gvl.*)",
+    "undeclared-variable": "Необъявленная переменная",
     "unreachable-branch": "Недостижимая ветвь IF/ELSIF",
     "uncalled-timer": "Невызванный таймер/триггер",
     "int-division": "Целочисленное деление (потеря дроби?)",
@@ -2452,6 +2471,7 @@ RULE_TITLE = {
 },
 "en": {
     "undeclared-global": "Global name typo (gvl.*)",
+    "undeclared-variable": "Undeclared variable",
     "unreachable-branch": "Unreachable IF/ELSIF branch",
     "uncalled-timer": "Uncalled timer/trigger",
     "int-division": "Integer division (lost fraction?)",
@@ -2518,6 +2538,7 @@ DETAIL = {
     "div-by-zero.maybezero": "деление на `{var}` — переменной присваивается 0 на одной из веток и нет защиты `{var} <> 0` → возможное деление на ноль",
     "timer-zero-pt": "PT := T#0 — таймер срабатывает мгновенно (нет выдержки)",
     "undeclared-global": "gvl.{base} — нет в GVL (вероятная опечатка)",
+    "undeclared-variable": "`{var}` используется в {pou}, но не объявлено ни в POU, ни в проекте: CODESYS 4 такой проект не скомпилирует, а имя, скорее всего, опечатано или забыто",
     "unreachable-branch": "строки {l1}/{l2}: {v1}<{t1} и {v1}>={t2} — условие-дополнение, последующие ELSIF мертвы",
     "uncalled-timer": "`{inst}` ({typ}) — читается .Q/.IN, но FB не вызывается → не исполняется",
     "dead-pou": "{nm} — не вызывается и не используется как тип",
@@ -2578,6 +2599,7 @@ DETAIL = {
     "div-by-zero.maybezero": "division by `{var}`: the variable is assigned 0 on some branch and there is no `{var} <> 0` guard → a possible division by zero",
     "timer-zero-pt": "PT := T#0, so the timer fires instantly with no delay",
     "undeclared-global": "gvl.{base} is not in the GVL (likely a typo)",
+    "undeclared-variable": "`{var}` is used in {pou} but is declared neither in the POU nor in the project: CODESYS 4 will not compile it, and the name is most likely misspelled or forgotten",
     "unreachable-branch": "lines {l1}/{l2}: {v1}<{t1} and {v1}>={t2}: complementary conditions, so the following ELSIF are dead",
     "uncalled-timer": "`{inst}` ({typ}): .Q/.IN read, but the FB is never called → never runs",
     "dead-pou": "{nm} is never called and not used as a type",
