@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "plc-lint",
   "display_name": "PLC Lint",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Static analysis for PLC code: CODESYS 3.5 / 4, PLCopen XML, IEC 61131-3 Structured Text.",
   "long_description": "Lets an AI assistant check the PLC code it writes or edits. 56 rules: uncalled timers, division by zero, array index out of range, truncated setpoints, disabled watchdog, undeclared variables and more. Reads PLCopen XML, CODESYS .export files and CODESYS 4 project folders (.fbsdev) without export. Runs fully offline, standard library only, no network calls.",
   "author": {"name": "DRAK-ON", "email": "alex@drak-on.com", "url": "https://plc-linter.com"},
