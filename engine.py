@@ -4248,7 +4248,9 @@ def analyze_c4(src, profiles=None, lang="ru") -> Report:
             _k, _n, _rt, secs = export_file.parse_declarations(s.decl)
             key = f"{s.parent.name}.{s.name}"
             pous[key] = {"iface": owner["iface"], "body": s.body,
-                         "own": {r[0].lower() for rows in secs.values() for r in rows} | {s.name.lower()}}
+                         "own": {r[0].lower() for rows in secs.values() for r in rows}
+                         # имя результата: у аксессора свойства `Gain__get` это `Gain`
+                         | {s.name.lower(), (_n or s.name).lower()}}
             sub_files[key] = s.rel
         skip_calls = any(lib.lower() != "standard" for lib in proj.libraries)
         for nm, ln, var, code in heur_undeclared_var(pous, known, skip_calls, namespaces):

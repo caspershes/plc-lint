@@ -46,7 +46,7 @@ APP_SUFFIX = ".iecapp^"
 _POU_FILE = re.compile(r"^(?P<name>.+)\.(?P<kind>prg|fb|fn)\.(?P<lang>st|ld)$", re.I)
 # вложенные объекты POU: метод, действие, свойство, переход
 _SUB_FILE = re.compile(r"^(?P<name>.+)\.(?P<kind>meth|act|prop|trans)\.(?P<lang>st|ld)$", re.I)
-_TYPE_FILE = re.compile(r"^(?P<name>.+)\.(?P<kind>struct|enum)$", re.I)
+_TYPE_FILE = re.compile(r"^(?P<name>.+)\.(?P<kind>struct|enum|union|alias)$", re.I)
 _KIND = {"prg": "program", "fb": "functionBlock", "fn": "function"}
 _KW = {"program": "PROGRAM", "functionBlock": "FUNCTION_BLOCK", "function": "FUNCTION"}
 # служебное CODESYS 4: не анализируется и в отчёт не попадает
@@ -56,10 +56,10 @@ _SERVICE_DIRS = {".intermediate", ".bootapp", ".library-cache", ".devdesc-cache"
 UNSUPPORTED_TEXT = {
     "gvl": ("список глобальных переменных: формат файла CODESYS 4 не подтверждён образцом",
             "global variable list: the CODESYS 4 file format is not confirmed by a sample"),
-    "sub": ("свойство или переход (либо метод/действие вне папки своего POU `Имя.fb.st^/`): "
-            "формат не подтверждён образцом, не анализируется",
-            "property or transition (or a method/action outside its POU folder `Name.fb.st^/`): "
-            "the format is not confirmed by a sample, not analyzed"),
+    "sub": ("переход, свойство на LD или метод/действие/свойство вне папки своего POU "
+            "`Имя.fb.st^/`: не анализируется",
+            "transition, Ladder property, or a method/action/property outside its POU folder "
+            "`Name.fb.st^/`: not analyzed"),
     "type": ("тип данных: прочитано только имя типа, поля не анализируются",
              "data type: only the type name is read, members are not analyzed"),
     "other": ("объект этого вида не поддержан: образца содержимого пока нет",
@@ -503,11 +503,55 @@ def split_st(text):
     return "\n".join(lines[:decl_end]), decl_end, "\n".join(lines[decl_end:end])
 
 
+_PROP_HEAD = re.compile(r"^\s*PROPERTY_(GET|SET)\b(.*)$", re.I)
+_PROP_END = re.compile(r"^\s*END_PROPERTY\b", re.I)
+_PROP_SIG = re.compile(r"([A-Za-z_]\w*)\s*:\s*([^;]+?)\s*;?\s*$")
+
+
+def property_parts(text):
+    """Какие аксессоры есть в файле свойства: {"GET", "SET"} (тела может не быть у
+    абстрактного свойства — тогда аксессор не анализируется)."""
+    return {m.group(1).upper() for ln in _blank_comments(text).split("\n")
+            for m in [_PROP_HEAD.match(ln)] if m and "ABSTRACT" not in m.group(2).upper()}
+
+
+def property_part(text, part):
+    """Свойство CODESYS 4 (`Имя.prop.st` в папке ФБ):
+
+        PROPERTY_GET Gain : INT        PROPERTY_SET Gain : INT
+          Gain := iOut;                  iOut := Gain;
+        END_PROPERTY                   END_PROPERTY
+
+    Формат взят из шаблона «Add Property» среды и проверен компилятором c4-cli. Аксессор
+    становится методом `METHOD Gain : INT … END_METHOD` на тех же строках файла (прочие
+    строки — пустые), так что номера строк находок остаются строками исходного файла, а
+    имя свойства внутри аксессора — объявленным, как результат метода."""
+    lines = text.split("\n")
+    masked = _blank_comments(text).split("\n")
+    out = [""] * len(lines)
+    for i, ln in enumerate(masked):
+        m = _PROP_HEAD.match(ln)
+        if not m or m.group(1).upper() != part:
+            continue
+        sig = _PROP_SIG.search(m.group(2))
+        if not sig:
+            raise ValueError(f"не разобран заголовок PROPERTY_{part}")
+        out[i] = f"METHOD {sig.group(1)} : {sig.group(2)}"
+        for j in range(i + 1, len(lines)):
+            if _PROP_END.match(masked[j]):
+                out[j] = "END_METHOD"
+                break
+            out[j] = lines[j]
+        return "\n".join(out)
+    raise ValueError(f"нет PROPERTY_{part}")
+
+
 class Pou:
     """POU из файла: имя, вид, язык, объявление и тело с номерами строк файла."""
 
-    def __init__(self, path, rel, kind, lang, parent=None):
+    def __init__(self, path, rel, kind, lang, parent=None, prop_part=None):
         self.path, self.rel, self.kind, self.lang, self.parent = path, rel, kind, lang, parent
+        self.prop_part = prop_part     # "GET" / "SET" — аксессор свойства `Имя.prop.st`
         self.name = ""
         self.decl = ""
         self.body = ""             # тело, строка N которого — строка N файла
@@ -517,6 +561,8 @@ class Pou:
     def load(self):
         with open(self.path, encoding="utf-8-sig") as fh:
             text = fh.read().replace("\r\n", "\n")
+        if self.prop_part:
+            text = property_part(text, self.prop_part)
         if self.lang == "ld":
             self._load_ld(text)
         else:
@@ -526,6 +572,9 @@ class Pou:
         kind, name, _rt, _sec = export_file.parse_declarations(self.decl)
         stem = os.path.basename(self.path).split(".")[0]
         self.name = name or stem
+        if self.prop_part:
+            # так аксессоры зовёт и сам CODESYS 4: `Gain__get`, `Gain__set`
+            self.name = f"{self.name}__{self.prop_part.lower()}"
         if self.kind is None:
             self.kind = kind
         return self
@@ -607,7 +656,8 @@ _ENUM_BODY = re.compile(r"\(\s*(.*?)\)\s*(?:[A-Za-z_]\w*\s*)?(?::=[^;]*)?;", re.
 
 
 def _read_type(path):
-    """`.struct` / `.enum`: имя типа и значения перечисления."""
+    """`.struct` / `.union` / `.enum` / `.alias`: имя типа, значения перечисления, поля.
+    Alias (`TYPE T_Percent : REAL; END_TYPE`) даёт только имя типа."""
     with open(path, encoding="utf-8-sig") as fh:
         text = _blank_comments(fh.read())
     m = re.search(r"\bTYPE\s+([A-Za-z_]\w*)", text, re.I)
@@ -616,7 +666,9 @@ def _read_type(path):
     em = _ENUM_BODY.search(text[m.end():] if m else text)
     if path.lower().endswith(".enum") and em:
         values = [v.split(":=")[0].strip() for v in em.group(1).split(",") if v.strip()]
-    sm = re.search(r"\bSTRUCT\b(.*?)\bEND_STRUCT\b", text, re.I | re.S)
+    # UNION … END_UNION объявляет поля так же, как STRUCT (формат — шаблон «Add DUT» среды,
+    # проверен c4-cli); для правил разница между ними не важна
+    sm = re.search(r"\b(?:STRUCT|UNION)\b(.*?)\bEND_(?:STRUCT|UNION)\b", text, re.I | re.S)
     if sm:
         fields = [(d.group(1).strip(), d.group(3).strip())
                   for d in export_file._DECL_LINE.finditer(sm.group(1))]
@@ -736,8 +788,24 @@ def _walk_app(proj, folder, parent, itf=None):
                 # владельца и компилятором c4-cli)
                 proj.subs.append(Pou(full, rel, "method" if sk == "meth" else "action",
                                      m.group("lang").lower(), parent=parent))
+            elif sk == "prop" and parent is not None and m.group("lang").lower() == "st":
+                try:
+                    with open(full, encoding="utf-8-sig") as fh:
+                        parts = property_parts(fh.read())
+                except (OSError, UnicodeDecodeError) as e:
+                    proj.note(rel, "broken", err=str(e))
+                    continue
+                if not parts and "ABSTRACT" not in open(full, encoding="utf-8-sig").read().upper():
+                    proj.note(rel, "broken", err="нет PROPERTY_GET / PROPERTY_SET")
+                for part in sorted(parts):
+                    proj.subs.append(Pou(full, rel, "method", "st", parent=parent, prop_part=part))
             else:
                 proj.note(rel, "sub")
+            continue
+        if low.endswith(".prop"):
+            # свойство без реализации: прототип в интерфейсе или ABSTRACT в ФБ — тела нет
+            if itf is not None:
+                proj.interfaces.setdefault(itf, []).append(entry.split(".")[0])
             continue
         if low.endswith(".gvl"):
             try:

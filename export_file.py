@@ -411,11 +411,25 @@ def _type_el(parent, text):
     return te
 
 
+_VAR_OPEN_INLINE = re.compile(r"(\bVAR(?:_INPUT|_OUTPUT|_IN_OUT|_TEMP|_GLOBAL|_STAT|_EXTERNAL)?\b"
+                              r"(?:[ \t]+(?:CONSTANT|RETAIN|PERSISTENT)\b)*)[ \t]+(?=[A-Za-z_])",
+                              re.I)
+_DECL_SPLIT = re.compile(r";[ \t]*(?=[A-Za-z_])")
+
+
+def _one_decl_per_line(text):
+    """`VAR a : INT; b : BOOL; END_VAR` в одной строке → по объявлению в строке: разбор
+    ниже построчный, и без этого такой блок молча терялся целиком. Комментарий в конце
+    строки остаётся при своём объявлении: после `;` переносится только идентификатор."""
+    return _DECL_SPLIT.sub(";\n", _VAR_OPEN_INLINE.sub(r"\1\n", text))
+
+
 def parse_declarations(text):
     """Текст объявлений → (kind, name, return_type, {тег секции: [(имена, адрес, тип, init, коммент)]}).
 
     kind ∈ program / functionBlock / function / interface / globals / type / None."""
     sections = {}
+    text = _one_decl_per_line(text or "")
     for m in _VAR_BLOCK.finditer(text or ""):
         tag = _SECTION_TAG.get((m.group(1) or "").upper() or None, "localVars")
         const = "CONSTANT" in (m.group(2) or "").upper()

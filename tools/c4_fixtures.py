@@ -10,8 +10,9 @@
   ld_cells.fbsdev  — по сети LD на каждый элемент модели; собирается компилятором без ошибок
   ld_bugs.fbsdev   — LD с засеянными ошибками: PT := T#0S, деление на 0, присваивание самой
                      себе, необъявленная переменная, неизвестный элемент модели
-  st_clean.fbsdev  — чистый ST: GVL в NAMESPACE, метод и действие ФБ (`FB.fb.st^/`),
-                     интерфейс, структура; компилируется, находок по коду нет
+  st_clean.fbsdev  — чистый ST: GVL в NAMESPACE, метод, действие и свойство ФБ
+                     (`FB.fb.st^/`), интерфейс, структура, union, alias; компилируется,
+                     находок по коду нет
   plant.fbsws      — рабочая область, ссылается на st_bugs.fbsdev
 
 Запуск: .venv/bin/python tools/c4_fixtures.py
@@ -189,6 +190,41 @@ END_VAR
 END_NAMESPACE
 """
 
+# свойство, union и alias — формат из шаблонов «Add Property» / «Add DUT» среды CODESYS 4,
+# проверен компилятором c4-cli (ошибку в теле аксессора он показывает на строке .prop.st)
+PROP_OK = """\
+PROPERTY_GET Gain : INT
+  Gain := iOut;
+END_PROPERTY
+
+PROPERTY_SET Gain : INT
+  iOut := Gain;
+END_PROPERTY
+"""
+
+PROP_BUG = """\
+PROPERTY_GET Gain : INT
+  Gain := iOut;
+END_PROPERTY
+
+PROPERTY_SET Gain : INT
+  iOut := Gain * kGone;
+END_PROPERTY
+"""
+
+UNION = """\
+TYPE U_Word :
+UNION
+    w : WORD;
+    b : ARRAY[0..1] OF BYTE;
+END_UNION
+END_TYPE
+"""
+
+ALIAS = """\
+TYPE T_Percent : REAL; END_TYPE
+"""
+
 ITF = """\
 INTERFACE I_Scaler
 END_INTERFACE
@@ -246,6 +282,8 @@ VAR
     fbScale : FB_Scaler;
     stPump : ST_Pump;
     iRes : INT;
+    uW : U_Word;
+    rPct : T_Percent;
 END_VAR
 // чистый проект: GVL в пространстве имён, метод, действие, интерфейс, структура
 fbScale(iIn := GVL_Plant.pLevel);
@@ -253,6 +291,9 @@ iRes := fbScale.Scale(iFactor := 3);
 fbScale.Clear();
 stPump.iSpeed := iRes;
 gvl.gAlarm := stPump.iSpeed > GVL_Plant.pLevel;
+fbScale.Gain := iRes;
+uW.w := WORD#16#0102;
+rPct := INT_TO_REAL(fbScale.Gain);
 END_PROGRAM
 """
 
@@ -338,6 +379,7 @@ LD_BUGS = [
 def main():
     project("st_bugs", {"Main.prg.st": ST_MAIN, "FB_Helper.fb.st": ST_HELPER,
                         "FB_Helper.fb.st^/Scale.meth.st": METH_BUG,
+                        "FB_Helper.fb.st^/Gain.prop.st": PROP_BUG,
                         "gvl.gvl": GVL_GVL, "GVL_Plant.gvl": GVL_PLANT,
                         "PLC_PRG.prg.st": ST_PRG}, ["PLC_PRG"],
             # конфигурация задач — объект с произвольным именем (так в живом проекте)
@@ -345,6 +387,7 @@ def main():
     project("st_clean", {
         "PLC_PRG.prg.st": ST_CLEAN_PRG, "FB_Scaler.fb.st": ST_CLEAN_HELPER,
         "FB_Scaler.fb.st^/Scale.meth.st": METH_OK, "FB_Scaler.fb.st^/Clear.act.st": ACT,
+        "FB_Scaler.fb.st^/Gain.prop.st": PROP_OK, "U_Word.union": UNION, "T_Percent.alias": ALIAS,
         "I_Scaler.itf": ITF, "ST_Pump.struct": STRUCT, "gvl.gvl": GVL_GVL,
         "GVL_Plant.gvl": GVL_PLANT}, ["PLC_PRG"], watchdog=True)
     project("ld_cells", {

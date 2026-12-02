@@ -332,6 +332,12 @@ txt = (r.get("content") or [{}])[0].get("text", "")
 check(r.get("isError") is True and "6 CODESYS 4 projects" in txt,
       f"каталог с несколькими проектами — понятная ошибка: {txt[:70]!r}")
 
+print("7b. lint_st: объявления в одну строку")
+_one = mcp_server.lint_st({"code": "PROGRAM P\nVAR a : ARRAY[0..4] OF INT; i : INT; END_VAR\n"
+                                   "FOR i := 1 TO 5 DO a[i] := 0; END_FOR\nEND_PROGRAM"})
+check(any(f["rule"] == "array-bounds" for f in _one["findings"]),
+      f"VAR … END_VAR в одной строке разобран: {[f['rule'] for f in _one['findings']]}")
+
 print("8. stdout — только протокол")
 check(all(json.loads(ln).get("jsonrpc") == "2.0" for ln in raw), "каждая строка stdout — JSON-RPC")
 

@@ -98,8 +98,9 @@ used but declared nowhere, which CODESYS 4 would refuse to build. Findings point
 source file and line, e.g. `Application.iecapp^/PLC_PRG.prg.st:12`, so in GitHub Actions
 they land as annotations on the right line.
 
-Not read yet, and listed in the report as such instead of being skipped silently:
-properties, transitions, unions, aliases and ST blocks inside a Ladder network. Synthetic
+Methods, actions and properties of a POU, global variable lists in a namespace,
+interfaces, structures, unions and aliases are all read. Not read yet, and listed in the
+report as such instead of being skipped silently: ST blocks inside a Ladder network. Synthetic
 projects with every expected finding: [`examples/c4/`](examples/c4/).
 Among them is a realistic heating substation written for CODESYS 4 and built with its
 compiler: weather-compensated heating with a return limit, a duty/standby pump pair, hot

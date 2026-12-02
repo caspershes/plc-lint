@@ -94,14 +94,22 @@ check(("undeclared-variable", main, 31) in got and any("GVL_Plant.pLevl" in f.de
       "опечатка в поле GVL из пространства имён: GVL_Plant.pLevl")
 check(not any("gLevel" in f.detail for f in rep.findings), "gvl.gLevel объявлен — не находка")
 check(rep.globals_count == 3, f"глобалы из двух GVL: {rep.globals_count}")
-check(not rep.notes, f"GVL и метод не попадают в «не поддержано» ({rep.notes})")
+check(not rep.notes, f"GVL, метод и свойство не попадают в «не поддержано» ({rep.notes})")
+prop = APP + "FB_Helper.fb.st^/Gain.prop.st"
+check(("undeclared-variable", prop, 6) in got and any("kGone" in f.detail for f in rep.findings),
+      "необъявленная в аксессоре SET: файл свойства и строка в нём")
+check(not any(f.rule == "undeclared-variable" and f.file == prop and f.line == 2 for f in rep.findings),
+      "имя свойства внутри аксессора (Gain := …) объявлено — не находка")
 clean = engine.analyze_c4(os.path.join(FX, "st_clean.fbsdev"))
 noisy = [(f.rule, f.file, f.line) for f in clean.findings if f.file]
 check(not noisy and not clean.notes,
       f"чистый проект (компилируется c4-cli): ни находок по коду, ни «не поддержано» ({noisy}, {clean.notes})")
 cp = c4_project.read(os.path.join(FX, "st_clean.fbsdev"))
-check(sorted(s.name for s in cp.subs) == ["Clear", "Scale"] and all(s.parent.name == "FB_Scaler" for s in cp.subs),
-      "метод и действие привязаны к ФБ по папке FB_Scaler.fb.st^/")
+check(sorted(s.name for s in cp.subs) == ["Clear", "Gain__get", "Gain__set", "Scale"]
+      and all(s.parent.name == "FB_Scaler" for s in cp.subs),
+      "метод, действие и аксессоры свойства привязаны к ФБ по папке FB_Scaler.fb.st^/")
+check("U_Word" in cp.types and cp.structs.get("U_Word") == [("w", "WORD"), ("b", "ARRAY[0..1] OF BYTE")]
+      and "T_Percent" in cp.types, "union с полями и alias прочитаны")
 check("I_Scaler" in cp.interfaces and cp.structs.get("ST_Pump") == [("iSpeed", "INT"), ("wState", "WORD")],
       "интерфейс и поля структуры прочитаны")
 xml = ET.tostring(c4_project.to_plcopen(cp), encoding="unicode")
@@ -192,7 +200,7 @@ tmp = tempfile.mkdtemp()
 try:
     p = shutil.copytree(ST_BUGS, os.path.join(tmp, "extra.fbsdev"))
     app = os.path.join(p, "Application.iecapp^")
-    for name, text in (("U_Any.union", "TYPE U_Any :\nUNION\n    a : INT;\nEND_UNION\nEND_TYPE\n"),
+    for name, text in (("Chart.sfc", "что-то из будущих версий\n"),
                        ("E_Mode.enum", "TYPE E_Mode :\n(\n    Off := 0,\n    On := 1\n);\nEND_TYPE\n"),
                        ("Orphan.meth.st", "METHOD Orphan : INT\nOrphan := 1;\nEND_METHOD\n"),
                        ("FB_Helper.fb.st^/Level.prop.st", "PROPERTY Level : INT\n"),
@@ -212,12 +220,13 @@ try:
           "неизвестный JSON имён не объявляет — undeclared-variable работает")
     r = engine.analyze_c4(p)
     notes = "\n".join(r.notes)
-    for frag in ("U_Any.union: объект этого вида не поддержан", "Broken.prg.ld: файл не разобран",
-                 "Level.prop.st: свойство", "Orphan.meth.st: ", "проверка необъявленных переменных пропущена"):
+    for frag in ("Chart.sfc: объект этого вида не поддержан", "Broken.prg.ld: файл не разобран",
+                 "Level.prop.st: файл не разобран: нет PROPERTY_GET", "Orphan.meth.st: ",
+                 "проверка необъявленных переменных пропущена"):
         check(frag in notes, f"в отчёте: «{frag}…»")
     check("E_Mode.enum" not in notes, "перечисление читается, в «не поддержано» его нет")
     check(not any(f.rule == "undeclared-variable" for f in r.findings),
-          "при непрочитанном union проверка необъявленных переменных молчит")
+          "при непрочитанном объекте неизвестного вида проверка необъявленных переменных молчит")
     check(any(f.rule == "undeclared-global" for f in r.findings),
           "GVL прочитан, поэтому gvl.missing по-прежнему ловится")
     check(r.pou_count == 3, "битый файл не роняет разбор остальных POU")
