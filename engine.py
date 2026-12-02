@@ -2317,6 +2317,78 @@ def heur_array_bounds(pous, local_arrays, global_arrays):
     return hits
 
 
+_FOR_RE = re.compile(r"\bFOR\s+([A-Za-z_]\w*)\s*:=\s*(-?\d+)\s+TO\s+(-?\d+)"
+                     r"(?:\s+BY\s+(-?\d+))?\s+DO\b", re.I)
+_FOR_ANY = re.compile(r"\bFOR\b", re.I)
+_END_FOR = re.compile(r"\bEND_FOR\b", re.I)
+_COND_RE = re.compile(r"\b(?:IF|ELSIF|WHILE|UNTIL)\b(.*?)(?:\bTHEN\b|\bDO\b|;|$)", re.I)
+
+
+def heur_for_bounds(pous, local_arrays, global_arrays):
+    """Цикл FOR с числовыми границами, в теле которого переменная цикла — индекс массива:
+    `FOR i := 1 TO 5 DO … arr[i] …` при ARRAY[0..4] на последнем проходе гарантированно
+    выходит за границу. Индекс берётся вида `i`, `i + k`, `i - k`.
+
+    Молчит, если переменную цикла меняют в теле (тогда диапазон не известен) или если
+    она стоит в условии IF/ELSIF/WHILE вне квадратных скобок (`IF i <= 4 THEN arr[i]`) —
+    такой охраной пишущий сам ограничил индекс."""
+    hits = []
+    for name, d in pous.items():
+        larr = local_arrays.get(name, {})
+        lines = strip_comments(d["body"]).splitlines()
+        for i, ln in enumerate(lines):
+            m = _FOR_RE.search(ln)
+            if not m:
+                continue
+            var, a, b = m.group(1), int(m.group(2)), int(m.group(3))
+            step = int(m.group(4)) if m.group(4) else 1
+            if step == 0:
+                continue
+            # фактический диапазон значений: с шагом BY последнее значение может не дойти до TO
+            if (step > 0 and a > b) or (step < 0 and a < b):
+                continue                      # тело не выполняется ни разу
+            last = a + (b - a) // step * step
+            a, b = min(a, last), max(a, last)
+            # тело цикла до своего END_FOR (с учётом вложенных FOR)
+            depth, body = 1, []
+            for j in range(i, len(lines)):
+                cur = lines[j][m.end():] if j == i else lines[j]
+                depth += len(_FOR_ANY.findall(cur)) - len(_END_FOR.findall(cur))
+                body.append((j, cur))
+                if depth <= 0:
+                    break
+            text = "\n".join(c for _, c in body)
+            v = re.escape(var)
+            if re.search(r"\b" + v + r"\s*:=", text, re.I):
+                continue
+            guarded = False
+            for c in _COND_RE.finditer(text):
+                if re.search(r"\b" + v + r"\b", re.sub(r"\[[^\]]*\]", "", c.group(1)), re.I):
+                    guarded = True
+                    break
+            if guarded:
+                continue
+            idx_re = re.compile(r"\b(?:([A-Za-z_]\w*)\.)?([A-Za-z_]\w*)\s*\[\s*" + v
+                                + r"\s*(?:([+-])\s*(\d+))?\s*\]", re.I)
+            seen = set()
+            for jj, cur in body:
+                for mm in idx_re.finditer(cur):
+                    arr = mm.group(2).lower()
+                    bounds = (global_arrays.get(arr) if mm.group(1) else
+                              larr.get(arr) or global_arrays.get(arr))
+                    if bounds is None or (arr, mm.group(3), mm.group(4)) in seen:
+                        continue
+                    k = int(mm.group(4) or 0) * (-1 if mm.group(3) == "-" else 1)
+                    lo, hi = bounds
+                    if a + k >= lo and b + k <= hi:
+                        continue
+                    seen.add((arr, mm.group(3), mm.group(4)))
+                    bad = b + k if b + k > hi else a + k
+                    expr = var + (f" {mm.group(3)} {mm.group(4)}" if mm.group(3) else "")
+                    hits.append((name, jj + 1, mm.group(2), f"{expr} = {bad}", lo, hi,
+                                 lines[jj].strip()))
+    return hits
+
 def heur_infinite_loop(pous):
     """WHILE TRUE / REPEAT…UNTIL FALSE без EXIT/RETURN — блокировка скана (watchdog)."""
     hits = []
@@ -2428,23 +2500,43 @@ def heur_case_without_else(pous, root=None):
     hits = []
     for name, d in pous.items():
         lines = strip_comments(d["body"]).splitlines()
-        stack = []  # [start_line_index, has_else]
+        # стек открытых блоков: ELSE принадлежит ближайшему открытому IF или CASE, так что
+        # ELSE вложенного IF внутри ветки CASE больше не считается веткой CASE
+        stack = []  # [kind, start_line_index, has_else]
         for idx, ln in enumerate(lines):
-            has_case = re.search(r'\bCASE\b', ln, re.I)
-            has_end = re.search(r'\bEND_CASE\b', ln, re.I)
-            if has_case and not has_end:
-                stack.append([idx, False])
-            if re.search(r'\bELSE\b', ln, re.I) and stack:
-                stack[-1][1] = True
-            if has_end and stack:
-                start, has_else = stack.pop()
-                if has_else:
-                    continue
-                if root is not None and _case_selector_covered(
-                        name, d, lines[start:idx + 1], pous, root):
-                    continue
-                hits.append((name, start + 1))
+            for m in _CASE_TOKEN.finditer(_rx_blank_strings(ln)):
+                tok = m.group(1).upper()
+                if tok in ("IF", "CASE"):
+                    stack.append([tok, idx, False])
+                elif tok == "ELSE":
+                    if stack:
+                        stack[-1][2] = True
+                elif tok == "END_IF":
+                    while stack and stack[-1][0] != "IF":
+                        stack.pop()
+                    if stack:
+                        stack.pop()
+                elif tok == "END_CASE":
+                    while stack and stack[-1][0] != "CASE":
+                        stack.pop()
+                    if not stack:
+                        continue
+                    _kind, start, has_else = stack.pop()
+                    if has_else:
+                        continue
+                    if root is not None and _case_selector_covered(
+                            name, d, lines[start:idx + 1], pous, root):
+                        continue
+                    hits.append((name, start + 1))
     return hits
+
+
+_CASE_TOKEN = re.compile(r"\b(END_IF|END_CASE|ELSIF|IF|CASE|ELSE)\b", re.I)
+
+
+def _rx_blank_strings(ln):
+    """Строковые литералы — пробелами: слово ELSE в тексте сообщения не ветка."""
+    return re.sub(r"'[^']*'|\"[^\"]*\"", lambda m: " " * len(m.group(0)), ln)
 
 
 _CASE_SEL = re.compile(r"\bCASE\s+([A-Za-z_]\w*)\s+OF\b", re.I)
@@ -3700,6 +3792,24 @@ def _rx_open_target(target):
     return bool(toks & _RX_OPEN_TOK) and not toks & _RX_CLOSE_TOK
 
 
+_RX_VALVE_TOK = {"valve", "vlv", "valv", "klapan", "klap", "kl", "ventil"}
+_RX_NOT_POS_TOK = {"set", "sp", "ust", "ustavka", "temp", "min", "max", "lim", "limit"}
+
+
+def _rx_open_value(target, rhs):
+    """Чем выход ведут на открытие: 'TRUE' для дискретного «открыть», число для
+    аналогового положения клапана (50…100 %), иначе None. Уставки и пределы (`…Set`,
+    `…Max`) положением не считаются."""
+    if rhs == "TRUE":
+        return "TRUE" if _rx_open_target(target) else None
+    if not re.fullmatch(r"\d+(?:\.\d*)?", rhs) or not 50 <= float(rhs) <= 100:
+        return None
+    toks = {t.lower() for t in _rx_tokens(target.split(".")[-1])[1]}
+    if toks & _RX_VALVE_TOK and not toks & (_RX_NOT_POS_TOK | _RX_CLOSE_TOK):
+        return rhs
+    return None
+
+
 def heur_dhw_fault_opens(pous):
     """Контур ГВС: в ветви отказа датчика выход «открыть» клапана ставят в TRUE. Для
     отопления это обычное безопасное положение, для ГВС — полный нагрев бойлера без
@@ -3733,12 +3843,13 @@ def heur_dhw_fault_opens(pous):
             if fault_branch is None:
                 continue
             for key, rhs, ln, orig in _rx_assigns(fault_branch["items"], []):
-                if rhs != "TRUE" or not _rx_open_target(orig):
+                val = _rx_open_value(orig, rhs)
+                if val is None:
                     continue
                 if not (pou_dhw or _RX_DHW.search(orig)):
                     continue
                 hits.append((name, ln, orig, " ".join(cond.split()), node["line"],
-                             _rx_src_line(d["body"], ln)))
+                             _rx_src_line(d["body"], ln), val))
                 break
     return hits
 
@@ -4255,7 +4366,8 @@ def analyze(src, profiles=None, lang="ru", extra_refs=None) -> Report:
 
     findings = []
 
-    for nm, i, var, idx, lo, hi, ln in heur_array_bounds(pous, local_arrays, global_arrays):
+    for nm, i, var, idx, lo, hi, ln in (heur_array_bounds(pous, local_arrays, global_arrays)
+                                        + heur_for_bounds(pous, local_arrays, global_arrays)):
         findings.append(Finding(
             rule="array-bounds", severity=_sev("array-bounds"), title=T("array-bounds"),
             pou=nm, line=i, detail=D("array-bounds", var=var, idx=idx, lo=lo, hi=hi), code=ln))
@@ -4620,11 +4732,11 @@ def analyze(src, profiles=None, lang="ru", extra_refs=None) -> Report:
                 detail=D("heating-ai-no-range-check", n=len(variables), ex=ex, more=more, pou=pou)))
 
     if "heating" in profiles:
-        for nm, i, out, cond, l0, ln in heur_dhw_fault_opens(pous):
+        for nm, i, out, cond, l0, ln, val in heur_dhw_fault_opens(pous):
             findings.append(Finding(
                 rule="heating-dhw-fault-opens", severity=_sev("heating-dhw-fault-opens"),
                 title=T("heating-dhw-fault-opens"), pou=nm, line=i, code=ln,
-                detail=D("heating-dhw-fault-opens", out=out, cond=cond, l0=l0)))
+                detail=D("heating-dhw-fault-opens", out=out, cond=cond, l0=l0, val=val)))
 
     # сортировка: high → medium → low
     order = {"high": 0, "medium": 1, "low": 2}

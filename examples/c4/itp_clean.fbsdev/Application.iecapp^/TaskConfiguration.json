@@ -1,0 +1,22 @@
+{
+	"taskGroups": [
+		{
+			"groupName": "IEC-Tasks",
+			"tasks": {
+				"MainTask": {
+					"calls": [
+						"PLC_PRG"
+					],
+					"priority": 1,
+					"type": "Cyclic",
+					"interval": 100000,
+					"watchdogEnable": true,
+					"watchdogTime": 100000,
+					"watchdogSensitivity": 1
+				}
+			},
+			"coreConfig": "FixedPinned"
+		}
+	],
+	"systemEvents": []
+}

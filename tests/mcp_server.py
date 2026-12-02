@@ -329,7 +329,7 @@ d, _ = data(R(by_id, 2))
 check(d and d.get("project") == "st_bugs", ".fbsws с одним проектом разбирается")
 r = R(by_id, 3).get("result", {})
 txt = (r.get("content") or [{}])[0].get("text", "")
-check(r.get("isError") is True and "4 CODESYS 4 projects" in txt,
+check(r.get("isError") is True and "6 CODESYS 4 projects" in txt,
       f"каталог с несколькими проектами — понятная ошибка: {txt[:70]!r}")
 
 print("8. stdout — только протокол")

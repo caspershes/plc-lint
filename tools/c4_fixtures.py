@@ -35,7 +35,7 @@ def jdump(obj):
     return json.dumps(obj, indent="\t", ensure_ascii=False) + "\n"
 
 
-def project(name, pous, tasks, watchdog=False, tasks_file="TaskConfiguration.json"):
+def project(name, pous, tasks, watchdog=False, tasks_file="TaskConfiguration.json", interval=20000):
     base = os.path.join(OUT, name + ".fbsdev")
     shutil.rmtree(base, ignore_errors=True)
     app = os.path.join(base, "Application.iecapp^")
@@ -59,7 +59,7 @@ def project(name, pous, tasks, watchdog=False, tasks_file="TaskConfiguration.jso
         "placeholderOverrides": {}}))
     write(os.path.join(app, tasks_file), jdump({
         "taskGroups": [{"groupName": "IEC-Tasks", "tasks": {
-            "MainTask": {"calls": tasks, "priority": 1, "type": "Cyclic", "interval": 20000,
+            "MainTask": {"calls": tasks, "priority": 1, "type": "Cyclic", "interval": interval,
                          "watchdogEnable": watchdog, "watchdogTime": 100000 if watchdog else 0,
                          "watchdogSensitivity": 1 if watchdog else 0}},
             "coreConfig": "FixedPinned"}],

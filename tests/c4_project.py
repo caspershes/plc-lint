@@ -226,7 +226,7 @@ finally:
 
 print("6. поиск проектов: папка, рабочая область, каталог")
 found = sorted(os.path.basename(x) for x in c4_project.find_projects(FX))
-check(found == ["ld_bugs.fbsdev", "ld_cells.fbsdev", "st_bugs.fbsdev", "st_clean.fbsdev"], f"каталог → {found}")
+check(found == ["itp_bugs.fbsdev", "itp_clean.fbsdev", "ld_bugs.fbsdev", "ld_cells.fbsdev", "st_bugs.fbsdev", "st_clean.fbsdev"], f"каталог → {found}")
 ws = c4_project.find_projects(os.path.join(FX, "plant.fbsws"))
 check([os.path.basename(x) for x in ws] == ["st_bugs.fbsdev"], ".fbsws → проекты из JSON")
 check(c4_project.find_projects(ST_BUGS + "/") == [ST_BUGS], "папка .fbsdev (и со слешем)")

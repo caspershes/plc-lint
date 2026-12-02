@@ -17,7 +17,7 @@ Severity: 🔴 high · 🟠 medium · ⚪ low.
 - Check the intermediate variable as well, not just the final expression: the same defect came back a second time in the same place through a one-line edit of the source.
 
 ### `array-bounds` · Array index out of bounds
-**Reads:** A constant index falls outside the declared ARRAY[lo..hi] bounds, so reaching this line reads or writes memory that isn't yours. Without active implicit checks the runtime won't intercept it. Checked for one-dimensional arrays with numeric bounds and a literal index.
+**Reads:** A constant index falls outside the declared ARRAY[lo..hi] bounds, so reaching this line reads or writes memory that isn't yours. Without active implicit checks the runtime won't intercept it. Checked for one-dimensional arrays with numeric bounds: a literal index, and an index of the form `i`, `i ± k` inside a FOR loop with numeric bounds (the last pass of the loop runs past the array).
 
 **Example and details:** https://plc-linter.com/rules/array-bounds
 
@@ -274,7 +274,7 @@ Severity: 🔴 high · 🟠 medium · ⚪ low.
 - If X indexes an array, check the upper end too: `X - 1` must not exceed the array's declared bound.
 
 ### `heating-dhw-fault-opens` · DHW: valve opens on a sensor fault
-**Reads:** In the sensor-fault branch (or "not AUTO") the program should drive the actuator to a safe position, and which position is safe depends on the circuit. For space heating, fully open is usually right: the building does not freeze. For domestic hot water, an open heating-side valve means maximum heat into the exchanger with no control: overheated water at the tap and a scalding risk. The rule only looks at DHW circuits, and only by explicit markers: DHW/GVS in the POU or output name. In the branch that runs on a sensor fault (`IF NOT alarm … ELSE` or `IF alarm THEN`) it looks for an "open" output set to TRUE. Without explicit circuit markers it stays silent. Which position is safe is the process engineer's call: the finding is a question, not a verdict.
+**Reads:** In the sensor-fault branch (or "not AUTO") the program should drive the actuator to a safe position, and which position is safe depends on the circuit. For space heating, fully open is usually right: the building does not freeze. For domestic hot water, an open heating-side valve means maximum heat into the exchanger with no control: overheated water at the tap and a scalding risk. The rule only looks at DHW circuits, and only by explicit markers: DHW/GVS in the POU or output name. In the branch that runs on a sensor fault (`IF NOT alarm … ELSE` or `IF alarm THEN`) it looks for an "open" output set to TRUE, or an analog valve position set to 50 % or more. Without explicit circuit markers it stays silent. Which position is safe is the process engineer's call: the finding is a question, not a verdict.
 
 **Example and details:** https://plc-linter.com/rules/heating-dhw-fault-opens
 

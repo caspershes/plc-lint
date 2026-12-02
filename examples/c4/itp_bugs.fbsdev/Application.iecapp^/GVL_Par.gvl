@@ -1,0 +1,19 @@
+{attribute 'qualified_only'}
+NAMESPACE par
+VAR_GLOBAL
+    // температурный график: наружная -> подача
+    rCurveTOut : ARRAY[0..4] OF REAL := [-30.0, -15.0, 0.0, 10.0, 20.0];
+    rCurveTSup : ARRAY[0..4] OF REAL := [95.0, 80.0, 62.0, 48.0, 35.0];
+    rTOutSeasonEnd : REAL := 10.0;   // выше — отопление не нужно
+    rTOutFaultCurve : REAL := -15.0; // наружный датчик неисправен — график как при -15
+    rTReturnMax : REAL := 70.0;      // ограничение по обратке
+    rReturnGain : REAL := 2.0;       // на сколько снижать подачу на градус превышения
+    rHeatValveFault : REAL := 30.0;  // датчик подачи неисправен — клапан держит это положение
+    rTDhwSet : REAL := 60.0;
+    rPMakeupOn : REAL := 3.2;        // подпитка включается ниже, бар
+    rPMakeupOff : REAL := 3.0;       // и выключается выше, бар
+    tPumpRotation : TIME := T#168H;  // смена ведущего насоса
+    tPumpFbDelay : TIME := T#10S;    // ожидание подтверждения работы насоса
+    tMakeupMax : TIME := T#15M;      // дольше — утечка, подпитка блокируется
+END_VAR
+END_NAMESPACE

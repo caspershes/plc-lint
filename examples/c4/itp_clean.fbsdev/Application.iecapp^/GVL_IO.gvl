@@ -1,0 +1,27 @@
+{attribute 'qualified_only'}
+NAMESPACE io
+VAR_GLOBAL
+    // аналоговые входы: значение и признак неисправности канала (обрыв, КЗ, вне диапазона)
+    rTOutdoor : REAL;            // T наружного воздуха, °C
+    bTOutdoorFault : BOOL;
+    rTHeatSupply : REAL;         // T подачи отопления после смешения, °C
+    bTHeatSupplyFault : BOOL;
+    rTHeatReturn : REAL;         // T обратки отопления, °C
+    bTHeatReturnFault : BOOL;
+    rTDhw : REAL;                // T горячей воды, °C
+    bTDhwFault : BOOL;
+    rPHeatReturn : REAL;         // давление в обратке отопления, бар
+    bPHeatReturnFault : BOOL;
+    // дискретные входы
+    bPump1Run, bPump2Run : BOOL;     // подтверждение работы циркуляционных насосов
+    bPump1Fault, bPump2Fault : BOOL; // авария преобразователя / автомата насоса
+    bDryRun : BOOL;                  // сухой ход подпиточного насоса
+    bAckButton : BOOL;               // квитирование аварий с двери шкафа
+    // выходы
+    rHeatValve : REAL;           // клапан отопления, %
+    rDhwValve : REAL;            // клапан ГВС, %
+    bPump1Cmd, bPump2Cmd : BOOL;
+    bMakeupPumpCmd : BOOL;
+    bAlarmLamp : BOOL;
+END_VAR
+END_NAMESPACE

@@ -100,7 +100,12 @@ they land as annotations on the right line.
 
 Not read yet, and listed in the report as such instead of being skipped silently:
 properties, transitions, unions, aliases and ST blocks inside a Ladder network. Synthetic
-projects with every expected finding: [`examples/c4/`](examples/c4/). More:
+projects with every expected finding: [`examples/c4/`](examples/c4/).
+Among them is a realistic heating substation written for CODESYS 4 and built with its
+compiler: weather-compensated heating with a return limit, a duty/standby pump pair, hot
+water and Ladder make-up control. `itp_clean` is the working program (no code findings),
+`itp_bugs` is the same program with nine typical mistakes; [`tests/c4_itp.py`](tests/c4_itp.py)
+lists which seven the linter catches and which two (logic errors) no static check can see. More:
 [plc-linter.com/codesys-4](https://plc-linter.com/codesys-4).
 
 ## Run it on your own machine
