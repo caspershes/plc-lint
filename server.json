@@ -8,13 +8,13 @@
     "source": "github"
   },
   "websiteUrl": "https://plc-linter.com/codesys-4",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/caspershes/plc-lint/releases/download/v1.7/plc-lint-mcp.mcpb",
-      "version": "1.7.0",
-      "fileSha256": "8d8199281fe4b005249482b5774d8b4ab3e64d0aa583ee9cb383228d8b4f3fcb",
+      "identifier": "https://github.com/caspershes/plc-lint/releases/download/v1.8/plc-lint-mcp.mcpb",
+      "version": "1.8.0",
+      "fileSha256": "0019dfc4b32d63c1392aa264aed2253c1e0c2fb09216f8e2cc269bbfb8bb49b5",
       "transport": {
         "type": "stdio"
       }
