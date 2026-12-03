@@ -637,7 +637,13 @@ def heur_div_zero_var(pous, decl):
             if not vn or type_str(v.find(q("type"))).upper() not in NUMERIC_TYPES:
                 continue
             init = v.find(q("initialValue"))
-            iv = "".join(init.itertext()).strip() if init is not None else ""
+            # в PLCopen начальное значение — атрибут: <simpleValue value="1"/>; текста у
+            # элемента нет, и `iB : INT := 1` раньше читалось как ноль
+            sv = init.find(q("simpleValue")) if init is not None else None
+            iv = (sv.get("value") or "").strip() if sv is not None else \
+                ("".join(init.itertext()).strip() if init is not None else "")
+            if init is not None and sv is None and not iv:
+                continue                           # составное значение — не ноль, не трогаем
             if iv not in ("", "0", "0.0"):
                 continue
             assigned = re.search(rf'\b{re.escape(vn)}\s*:=', full, re.I)
@@ -683,7 +689,19 @@ def heur_int_division(pous, decl):
             t = vtypes.get(m.group(1).lower()) or gtypes.get(m.group(1).lower())
             if t in INT_DIV_TYPES:
                 hits.append((name, i, o.strip()))
+        # `rRatio := iA / iB;` — оба операнда целые, результат пишут в REAL: деление
+        # выполняется целым, дробь теряется до преобразования (компилятор молчит)
+        for i, (o, b) in enumerate(zip(orig, blanked), 1):
+            m = _INTDIV_VAR_RE.search(b)
+            if not m:
+                continue
+            ty = [vtypes.get(x.lower()) or gtypes.get(x.lower()) for x in m.groups()]
+            if ty[0] in ("REAL", "LREAL") and ty[1] in INT_DIV_TYPES and ty[2] in INT_DIV_TYPES:
+                hits.append((name, i, o.strip()))
     return hits
+
+
+_INTDIV_VAR_RE = re.compile(r"(?<![\w.])([A-Za-z_]\w*)\s*:=\s*([A-Za-z_]\w*)\s*/\s*([A-Za-z_]\w*)\s*;")
 
 
 def task_pou_instances(root):
@@ -2389,6 +2407,65 @@ def heur_for_bounds(pous, local_arrays, global_arrays):
                                  lines[jj].strip()))
     return hits
 
+# Синтаксис других языков (C, Python, JS) в ST. CODESYS такой код не компилирует, поэтому в
+# выгрузке рабочего проекта его не бывает; ловится он во фрагментах, которые пишет ИИ-помощник
+# и проверяет через MCP `lint_st` до того, как код попадёт в среду. Каждый шаблон проверен
+# компилятором CODESYS 4 (tools/ai_corpus.py): фрагмент с ним не собирается.
+_FOREIGN_LINE = [
+    (re.compile(r"!="), "!=", "<>"),
+    (re.compile(r"=="), "==", "="),
+    (re.compile(r"&&"), "&&", "AND"),
+    (re.compile(r"\|\|"), "||", "OR"),
+    (re.compile(r"(?<![:<>=+\-*/])([+\-*/])=(?!=)"), "{0}=", "x := x {0} …"),
+    (re.compile(r"^\s*#"), "#", "// … или (* … *)"),
+    (re.compile(r"(?<![\w#.])\d+(?:\.\d+)?(?:ms|s|m|h)\b"), "{m}", "T#{m}"),
+    (re.compile(r"\bRETURN\b\s*[^;\s]"), "RETURN …", "Имя_функции := …; RETURN;"),
+]
+_FOREIGN_NEED = {"IF": "THEN", "ELSIF": "THEN", "WHILE": "DO", "FOR": "DO", "CASE": "OF"}
+
+
+def _blank_strings(s):
+    return re.sub(r"'[^'\n]*'|\"[^\"\n]*\"", lambda m: " " * len(m.group(0)), s)
+
+
+def heur_foreign_syntax(pous):
+    """→ [(pou, строка, что написано, как в ST, код)]: по одной находке на строку."""
+    hits = []
+    for name, d in pous.items():
+        if d.get("lang", "ST") != "ST":
+            continue
+        orig = d["body"].splitlines()
+        body = _blank_strings(blank_comments(d["body"]))
+        lines = body.splitlines()
+        seen = set()
+        for i, ln in enumerate(lines, 1):
+            for rx, what, fix in _FOREIGN_LINE:
+                m = rx.search(ln)
+                if m:
+                    g = m.group(1) if rx.groups else ""
+                    hits.append((name, i, what.format(g, m=m.group(0)), fix.format(g, m=m.group(0)),
+                                 orig[i - 1].strip()))
+                    seen.add(i)
+                    break
+        # IF/WHILE/FOR/CASE без THEN/DO/OF до первой «;» — условие в стиле C без ключевого слова
+        for m in re.finditer(r"\b(IF|ELSIF|WHILE|FOR|CASE)\b", body, re.I):
+            kw = m.group(1).upper()
+            semi = body.find(";", m.end())
+            seg = body[m.end():semi if semi >= 0 else len(body)]
+            if not re.search(rf"\b{_FOREIGN_NEED[kw]}\b", seg, re.I):
+                i = body.count("\n", 0, m.start()) + 1
+                if i not in seen:
+                    hits.append((name, i, f"{kw} … без {_FOREIGN_NEED[kw]}",
+                                 f"{kw} … {_FOREIGN_NEED[kw]}", orig[i - 1].strip()))
+                    seen.add(i)
+        # ELSE IF с одним END_IF: в ST это ELSIF
+        n_if = len(re.findall(r"\bIF\b", body, re.I))
+        if n_if > len(re.findall(r"\bEND_IF\b", body, re.I)):
+            for i, ln in enumerate(lines, 1):
+                if re.search(r"\bELSE\s+IF\b", ln, re.I) and i not in seen:
+                    hits.append((name, i, "ELSE IF", "ELSIF", orig[i - 1].strip()))
+    return hits
+
 def heur_infinite_loop(pous):
     """WHILE TRUE / REPEAT…UNTIL FALSE без EXIT/RETURN — блокировка скана (watchdog)."""
     hits = []
@@ -3962,6 +4039,7 @@ RULES = {
     "real-to-time-mul": ("medium", "REAL_TO_TIME(...)*N — усечение уставки"),
     "real-to-word-mul": ("medium", "REAL_TO_WORD(...)*N — переполнение WORD?"),
     "double-semicolon": ("low", "Двойная `;;` (пустой оператор)"),
+    "foreign-syntax": ("high", "Синтаксис другого языка: CODESYS не скомпилирует"),
     "dead-pou": ("low", "Мёртвый код — POU нигде не вызывается"),
     "naming": ("low", "Криптовое имя переменной"),
     "magic-number": ("low", "Magic number — сырая константа в коде"),
@@ -4563,6 +4641,11 @@ def analyze(src, profiles=None, lang="ru", extra_refs=None) -> Report:
             findings.append(Finding(
                 rule=rule, severity=_sev(rule), title=T(rule),
                 pou=nm, line=i, detail=T(rule), code=ln))
+
+    for nm, i, what, fix, ln in heur_foreign_syntax(pous):
+        findings.append(Finding(
+            rule="foreign-syntax", severity=_sev("foreign-syntax"), title=T("foreign-syntax"),
+            pou=nm, line=i, code=ln, detail=D("foreign-syntax", what=what, fix=fix)))
 
     for rule, pattern in (("double-semicolon", r';;'),):
         for nm, i, ln in heur_regex(pous, pattern):

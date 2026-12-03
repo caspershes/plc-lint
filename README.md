@@ -46,7 +46,7 @@ Real findings from 8 real boiler-house projects (CODESYS 3.5 SP17, scores 62–8
 Plus hygiene: magic numbers, dead POUs, bloated routines, missing comments,
 naming-standard profiles, device/IO-mapping summary.
 
-**All 56 rules, with what each one reads and how to fix it: [RULES.md](RULES.md).**
+**All 57 rules, with what each one reads and how to fix it: [RULES.md](RULES.md).**
 Each rule also has its own page with a bad and a fixed code example: [plc-linter.com/rules](https://plc-linter.com/rules).
 A known-bad project you can upload yourself, with every expected finding listed:
 [examples/](examples/).
@@ -135,7 +135,7 @@ python cli.py p.xml --fail-on high       # exit code 1 if there are high-severit
 python cli.py p.xml --profile heating    # optional rule profiles: heating, plcopen-naming
 ```
 
-The report is identical to the hosted one: same 56 rules, same engine file. What the
+The report is identical to the hosted one: same 57 rules, same engine file. What the
 hosted version adds: sharing a link, history across builds, diffs between two exports,
 the acceptance protocol and the signed certificate. What only the local version does:
 `.export`, the same rules plus the five device-and-visualisation checks above. A 30 MB
@@ -200,6 +200,15 @@ replaced by one that raises).
 | `list_rules` | | every rule with id, severity and title |
 | `explain_rule` | a rule id | what it checks, how to fix, link to its page on plc-linter.com |
 
+Code from an assistant also carries habits from other languages, and `lint_st` checks for
+them: `!=`, `==`, `&&`, `x += 1`, a `#` comment, `5s` without `T#`, `ELSE IF`, a `VAR`
+block in the middle of the code, names the snippet never declares. On a set of 21 typical
+slips ([`tools/ai_corpus.py`](tools/ai_corpus.py)) the CODESYS 4 compiler rejects 16, and
+`lint_st` flags 12 of them before the code reaches the IDE. Three more compile but are
+wrong (a timer read but never called, a loop past the array end, an integer division
+stored in a REAL), and it flags all three. The four it still misses need type checking and
+are listed in [`tests/ai_corpus.py`](tests/ai_corpus.py).
+
 It speaks MCP revision 2026-07-28 and the earlier revisions with the `initialize`
 handshake. `PLC_LINT_LANG=ru` switches findings to Russian.
 
@@ -233,7 +242,7 @@ Using CODESYS 4? It has no static analysis of its own yet; see
 
 | | |
 |---|---|
-| `engine.py` | the analyzer: parser + all 56 rules |
+| `engine.py` | the analyzer: parser + all 57 rules |
 | `i18n.py` | rule titles, explanations and fixes (EN/RU) |
 | `cli.py` | local runner: console + HTML + JSON |
 | `c4_project.py` | reader for CODESYS 4 project folders (`.fbsdev`, `.fbsws`) |

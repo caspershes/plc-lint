@@ -1,11 +1,11 @@
 # PLC Lint rule reference
 
-**56 checks.** Each entry says what it reads and how to fix it, and links to its page with a bad and a fixed code example. All pages: [plc-linter.com/rules](https://plc-linter.com/rules). Run the checks on your own export at [plc-linter.com](https://plc-linter.com), or on the [example project](examples/).
+**57 checks.** Each entry says what it reads and how to fix it, and links to its page with a bad and a fixed code example. All pages: [plc-linter.com/rules](https://plc-linter.com/rules). Run the checks on your own export at [plc-linter.com](https://plc-linter.com), or on the [example project](examples/).
 
 Severity: 🔴 high · 🟠 medium · ⚪ low.
 
 
-## 🔴 High (24)
+## 🔴 High (25)
 
 ### `always-false-condition` · Condition can never be true
 **Reads:** A condition that becomes identically false (or identically true) once same-scan assignments are substituted. The classic shape: one program derives a command from a sensor, another checks the alarm “command present but sensor absent”, and substitution turns it into `NOT X AND X`, i.e. FALSE for any X. The alarm physically cannot fire: it is listed in the log, but there is no protection. The eye does not catch it because the assignment and the check live in different POUs, with the PLC_PRG call order between them. The rule substitutes only what is known for certain within the scan: the assignment must cover every execution path, and the source program must be called earlier. If a variable is assigned in several branches, every value is substituted and the rule fires only when the result is constant for all of them.
@@ -105,6 +105,15 @@ Severity: 🔴 high · 🟠 medium · ⚪ low.
 **Fix:**
 - Set the preset in the call: `t(IN := v, PT := T#5S);` so it is visible next to the run condition.
 - If the preset comes from the HMI, assign the field before the call and make sure the variable is not left at zero on first start.
+
+### `foreign-syntax` · Another language's syntax: CODESYS will not compile it
+**Reads:** Constructs from other languages that ST does not have: `!=` and `==` instead of `<>` and `=`, `&&` and `||` instead of AND and OR, `x += 1`, a `#` comment, a time `5s` without `T#`, `RETURN` with a value, `ELSE IF` instead of `ELSIF`, an IF or WHILE condition without THEN or DO. AI assistants write like this, and so do people coming from C or Python. CODESYS does not compile such code, so it never appears in an export of a working project: the rule is for snippets checked before they reach the IDE, for example through the MCP server. Every pattern was confirmed with the CODESYS 4 compiler, and on real exports the rule finds nothing.
+
+**Example and details:** https://plc-linter.com/rules/foreign-syntax
+
+**Fix:**
+- Replace the construct with its ST form (the finding says which).
+- If an AI assistant wrote the code, ask it to follow IEC 61131-3 ST: `<>`, `=`, AND/OR, `x := x + 1`, `//` or `(* *)`, `T#5S`, ELSIF.
 
 ### `heating-ai-no-range-check` · Analog input without a plausibility check
 **Reads:** A value coming from an analog input (or a raw register) is never compared against a range anywhere in the project. On a broken or shorted sensor the input returns an extreme value and it travels into the controller as valid data: a broken Pt1000 reads as 0 °C and the valve opens fully. Inputs are taken from the device tree (nothing assigns them in code; the runtime does). A check means either a range comparison anywhere in the project or a read of the module's own channel error code (`error_analog_code` and the like). The latter is in fact stronger: a broken or shorted sensor is caught by the hardware. If plausibility is handled in a way static analysis cannot see (the HMI), verify before treating this as a defect.
@@ -301,7 +310,7 @@ Severity: 🔴 high · 🟠 medium · ⚪ low.
 - If the line is a deliberate exception, put a comment next to it. That saves the next reader, and you in six months, an investigation.
 
 ### `int-division` · Integer division (lost fraction?)
-**Reads:** Dividing an integer by an integer constant drops the fraction. Use /N.0 or *_TO_REAL if precision matters.
+**Reads:** Dividing an integer by an integer drops the fraction: by an integer constant (`iSum / 10`), and by an integer variable when the result goes into a REAL (`rRatio := iA / iB`: the division runs in integers and the fraction is lost before the conversion, with no compiler warning). Use /N.0 or *_TO_REAL if precision matters.
 
 **Example and details:** https://plc-linter.com/rules/int-division
 

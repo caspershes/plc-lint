@@ -48,7 +48,7 @@ import export_file  # noqa: E402
 import i18n  # noqa: E402
 
 SERVER_NAME = "plc-lint"
-SERVER_VERSION = "1.7.0"
+SERVER_VERSION = "1.8.0"
 MODERN_VERSIONS = ("2026-07-28",)
 LEGACY_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 SUPPORTED_VERSIONS = MODERN_VERSIONS + LEGACY_VERSIONS
@@ -185,6 +185,23 @@ _END_VAR = re.compile(r"\bEND_VAR\b", re.I)
 _COMMENTS = re.compile(r"\(\*.*?\*\)|//[^\n]*", re.S)
 
 
+_STMT_BETWEEN_VARS = re.compile(r"\bEND_VAR\b((?:(?!\bVAR\w*\b).)*?;(?:(?!\bVAR\w*\b).)*?)\bVAR(?:_\w+)?\b",
+                                re.S | re.I)
+
+
+def _var_in_body(code):
+    """`VAR … END_VAR` посреди кода (оператор перед ним): так объявляют в C и Python, в ST
+    все объявления идут до первого оператора — CODESYS такой POU не компилирует.
+    → [(номер строки VAR в фрагменте, строка)]."""
+    text = _COMMENTS.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), code)
+    out = []
+    for m in _STMT_BETWEEN_VARS.finditer(text):
+        if re.search(r":=|\w\s*\(", m.group(1)):
+            ln = text.count("\n", 0, m.end(1)) + 1
+            out.append((ln, code.split("\n")[ln - 1].strip()))
+    return out
+
+
 def _split_pou(text, kind):
     """Текст POU от заголовка до END_<kind> → (объявления, тело)."""
     inner = text[:text.upper().rfind("END_" + kind.upper())]
@@ -225,13 +242,51 @@ def st_to_plcopen(code):
     return ET.tostring(root, encoding="utf-8")
 
 
+def _snippet_undeclared(code, xml, lang):
+    """Имена, не объявленные во фрагменте. Только для целых POU (есть заголовок PROGRAM /
+    FUNCTION_BLOCK / FUNCTION): голое тело может опираться на объявления вне фрагмента.
+    Уровень medium, а не high: имя может быть глобальной переменной проекта, которую во
+    фрагмент не передали; вызовы `X(` не проверяются — это может быть библиотека."""
+    if not _POU_RE.search(code):
+        return []
+    root = ET.fromstring(xml)
+    pous, _ = engine.extract(root)
+    known = {n.lower() for n in pous} | {n.lower() for n in engine.globals_of(root)}
+    text = _COMMENTS.sub(" ", code)
+    for t in re.finditer(r"\bTYPE\s+([A-Za-z_]\w*)(.*?)\bEND_TYPE\b", text, re.S | re.I):
+        known.add(t.group(1).lower())
+        em = re.search(r"\(([^()]*)\)", t.group(2))
+        if em and not re.search(r"\bSTRUCT\b|\bUNION\b", t.group(2), re.I):
+            known.update(v.split(":=")[0].strip().lower() for v in em.group(1).split(",") if v.strip())
+    # строку с чужим синтаксисом (`# комментарий`) разбирать на имена бессмысленно
+    foreign = {(nm, ln) for nm, ln, *_ in engine.heur_foreign_syntax(pous)}
+    out = []
+    for nm, ln, var, src in engine.heur_undeclared_var(pous, known, skip_calls=True):
+        if (nm, ln) in foreign:
+            continue
+        out.append(engine.Finding(
+            rule="undeclared-variable", severity="medium",
+            title=i18n.rule_title(lang, "undeclared-variable"), pou=nm, line=ln, code=src,
+            detail=i18n.detail(lang, "undeclared-variable.snippet", var=var, pou=nm)))
+    return out
+
+
 def lint_st(args):
     code = (args or {}).get("code")
     if not isinstance(code, str) or not code.strip():
         raise ToolError("argument 'code' is required: Structured Text source")
     lang, profiles = _lang(args), _profiles(args)
-    report = engine.analyze(st_to_plcopen(code.replace("\r\n", "\n")), profiles=profiles, lang=lang)
+    code = code.replace("\r\n", "\n")
+    xml = st_to_plcopen(code)
+    report = engine.analyze(xml, profiles=profiles, lang=lang)
     report.name = "snippet"
+    report.findings.extend(_snippet_undeclared(code, xml, lang))
+    for ln, src in _var_in_body(code):
+        report.findings.append(engine.Finding(
+            rule="foreign-syntax", severity=engine.RULES["foreign-syntax"][0],
+            title=i18n.rule_title(lang, "foreign-syntax"), pou="snippet", line=ln, code=src,
+            detail=i18n.detail(lang, "foreign-syntax", what="VAR … END_VAR",
+                               fix="VAR … END_VAR" if lang == "en" else "все VAR … END_VAR до первого оператора")))
     out = report_json(report, lang, skipped=SNIPPET_SKIP)
     out["skipped_rules"] = list(SNIPPET_SKIP)
     out["note"] = ("Line numbers count from the first line of each POU body (after the last "
