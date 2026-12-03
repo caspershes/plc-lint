@@ -1,11 +1,11 @@
 # PLC Lint rule reference
 
-**57 checks.** Each entry says what it reads and how to fix it, and links to its page with a bad and a fixed code example. All pages: [plc-linter.com/rules](https://plc-linter.com/rules). Run the checks on your own export at [plc-linter.com](https://plc-linter.com), or on the [example project](examples/).
+**58 checks.** Each entry says what it reads and how to fix it, and links to its page with a bad and a fixed code example. All pages: [plc-linter.com/rules](https://plc-linter.com/rules). Run the checks on your own export at [plc-linter.com](https://plc-linter.com), or on the [example project](examples/).
 
 Severity: 🔴 high · 🟠 medium · ⚪ low.
 
 
-## 🔴 High (25)
+## 🔴 High (26)
 
 ### `always-false-condition` · Condition can never be true
 **Reads:** A condition that becomes identically false (or identically true) once same-scan assignments are substituted. The classic shape: one program derives a command from a sensor, another checks the alarm “command present but sensor absent”, and substitution turns it into `NOT X AND X`, i.e. FALSE for any X. The alarm physically cannot fire: it is listed in the log, but there is no protection. The eye does not catch it because the assignment and the check live in different POUs, with the PLC_PRG call order between them. The rule substitutes only what is known for certain within the scan: the assignment must cover every execution path, and the source program must be called earlier. If a variable is assigned in several branches, every value is substituted and the rule fires only when the result is constant for all of them.
@@ -197,6 +197,14 @@ Severity: 🔴 high · 🟠 medium · ⚪ low.
 - Take the timer input from OUTSIDE the branch the timer gates: `pause(IN := run_both, PT := …); run_2 := pause.Q;`. The branch then cannot clear the timer's own count even by accident, and usually the whole IF turns out to be unnecessary.
 - If there is no external signal, separate “what we time” from “what we clear”: arm the timer from a dedicated hold flag (`switching`) that is set when the switchover starts and cleared on `T.Q`, and feed the run condition from that flag.
 - Verify the delay on site by measurement, not by reading the code: a pause like this expires in one task cycle, and on the screen it looks like an instant switchover at any setpoint.
+
+### `type-mismatch` · Incompatible types: CODESYS will not compile it
+**Reads:** ST does not convert types on its own: a REAL goes into an integer variable through REAL_TO_INT or TRUNC, a BOOL into a count through BOOL_TO_INT, strings are joined with CONCAT, and a power is EXPT, not POW. AI assistants slip here, and so do people coming from C or Python, where this works silently. CODESYS does not compile such code, so it never appears in an export of a working project: the rule is for snippets checked before they reach the IDE, for example through the MCP server. Only expressions where every operand's type is known are checked; on real exports the rule finds nothing.
+
+**Example and details:** https://plc-linter.com/rules/type-mismatch
+
+**Fix:**
+- Add the explicit conversion or the ST function (the finding says which): REAL_TO_INT, TRUNC, BOOL_TO_INT, CONCAT, EXPT.
 
 ### `uncalled-timer` · Uncalled timer/trigger
 **Reads:** A timer/trigger instance is read (.Q/.ET) or written (.IN), but the FB itself is never called name(...), so it never ticks, the output stays in its initial state.

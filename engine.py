@@ -2466,6 +2466,88 @@ def heur_foreign_syntax(pous):
                     hits.append((name, i, "ELSE IF", "ELSIF", orig[i - 1].strip()))
     return hits
 
+# Несовместимые типы в простом выражении. Как и foreign-syntax: CODESYS такой код не
+# компилирует (проверено c4-cli, tools/ai_corpus.py), в выгрузке рабочего проекта его нет,
+# а во фрагменте от помощника-нейросети он частый. Проверяются только выражения, где тип
+# каждого операнда известен; вызов функции, поле структуры, имя из пространства имён —
+# тип неизвестен, и выражение пропускается целиком.
+_TM_ASSIGN = re.compile(r"^\s*([A-Za-z_]\w*)(\s*\[[^\]]*\])?\s*:=\s*(.+?)\s*;\s*$")
+_TM_TOKEN = re.compile(r"'[^']*'|\"[^\"]*\"|[A-Za-z_]\w*(?:\s*\[[^\]]*\])?(?:\s*\.\s*\w+)*\s*\(?"
+                       r"|\d+\.\d*(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+|\d+|[-+*/()]|\S+")
+_TM_INT = {"SINT", "INT", "DINT", "LINT", "USINT", "UINT", "UDINT", "ULINT", "BYTE", "WORD",
+           "DWORD", "LWORD"}
+_TM_REAL = {"REAL", "LREAL"}
+_TM_WORDS = {"AND", "OR", "XOR", "NOT", "MOD", "TRUE", "FALSE"}
+
+
+def _tm_base(t):
+    t = (t or "").upper()
+    m = re.match(r"ARRAY\s*\[.*\]\s*OF\s+(.+)$", t)
+    t = m.group(1).strip() if m else t
+    return "STRING" if re.match(r"W?STRING\b", t) else t
+
+
+def _tm_types(expr, types):
+    """[(текст операнда, базовый тип или None)] либо None, если выражение не из простых
+    операндов и + - * / ( )."""
+    out = []
+    for tok in _TM_TOKEN.findall(expr):
+        t = tok.strip()
+        if t in "+-*/()":
+            continue
+        if t[0] in "'\"":
+            out.append((t, "STRING"))
+        elif re.fullmatch(r"\d+\.\d*(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+", t):
+            out.append((t, "REAL"))
+        elif t.isdigit():
+            out.append((t, "INT"))
+        elif t.endswith("(") or "." in t or "#" in t or t.upper() in _TM_WORDS:
+            return None                      # вызов, поле, типизированный литерал, логика
+        elif re.fullmatch(r"[A-Za-z_]\w*(?:\s*\[[^\]]*\])?", t):
+            name = t.split("[")[0].strip().lower()
+            out.append((t, _tm_base(types.get(name))))
+        else:
+            return None
+    return out
+
+
+def heur_type_mismatch(pous, decl):
+    """→ [(pou, строка, вид: pow/bool/string/real, аргументы текста, код)]."""
+    gtypes = {k.lower(): v for k, v in decl.items()}
+    pou_names = {n.lower() for n in pous}
+    hits = []
+    for name, d in pous.items():
+        if d.get("lang", "ST") != "ST":
+            continue
+        types = dict(gtypes)
+        for v, _kw in iter_vars(d["iface"]):
+            if v.get("name"):
+                types[v.get("name").lower()] = type_str(v.find(q("type")))
+        orig = d["body"].splitlines()
+        lines = blank_comments(d["body"]).splitlines()
+        for i, ln in enumerate(lines, 1):
+            pm = re.search(r"\bPOW\s*\(", ln, re.I)
+            if pm and "pow" not in pou_names:
+                hits.append((name, i, "pow", {}, orig[i - 1].strip()))
+                continue
+            m = _TM_ASSIGN.match(ln)
+            if not m:
+                continue
+            ops = _tm_types(m.group(3), types)
+            if not ops or any(t is None for _o, t in ops):
+                continue
+            arith = re.search(r"[-+*/]", re.sub(r"'[^']*'|\"[^\"]*\"", "", m.group(3)))
+            kinds = {t for _o, t in ops}
+            target = _tm_base(types.get(m.group(1).lower()))
+            if arith and "BOOL" in kinds:
+                b = next(o for o, t in ops if t == "BOOL")
+                hits.append((name, i, "bool", {"op": b}, orig[i - 1].strip()))
+            elif arith and "STRING" in kinds:
+                hits.append((name, i, "string", {}, orig[i - 1].strip()))
+            elif target in _TM_INT and "REAL" in kinds and kinds <= (_TM_INT | _TM_REAL):
+                hits.append((name, i, "real", {"target": target}, orig[i - 1].strip()))
+    return hits
+
 def heur_infinite_loop(pous):
     """WHILE TRUE / REPEAT…UNTIL FALSE без EXIT/RETURN — блокировка скана (watchdog)."""
     hits = []
@@ -4040,6 +4122,7 @@ RULES = {
     "real-to-word-mul": ("medium", "REAL_TO_WORD(...)*N — переполнение WORD?"),
     "double-semicolon": ("low", "Двойная `;;` (пустой оператор)"),
     "foreign-syntax": ("high", "Синтаксис другого языка: CODESYS не скомпилирует"),
+    "type-mismatch": ("high", "Несовместимые типы: CODESYS не скомпилирует"),
     "dead-pou": ("low", "Мёртвый код — POU нигде не вызывается"),
     "naming": ("low", "Криптовое имя переменной"),
     "magic-number": ("low", "Magic number — сырая константа в коде"),
@@ -4646,6 +4729,11 @@ def analyze(src, profiles=None, lang="ru", extra_refs=None) -> Report:
         findings.append(Finding(
             rule="foreign-syntax", severity=_sev("foreign-syntax"), title=T("foreign-syntax"),
             pou=nm, line=i, code=ln, detail=D("foreign-syntax", what=what, fix=fix)))
+
+    for nm, i, kind, args, ln in heur_type_mismatch(pous, decl):
+        findings.append(Finding(
+            rule="type-mismatch", severity=_sev("type-mismatch"), title=T("type-mismatch"),
+            pou=nm, line=i, code=ln, detail=D("type-mismatch." + kind, **args)))
 
     for rule, pattern in (("double-semicolon", r';;'),):
         for nm, i, ln in heur_regex(pous, pattern):

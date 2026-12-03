@@ -35,14 +35,12 @@ CAUGHT = {
     # компилируются, но это ошибки
     "ton-not-called": "uncalled-timer", "for-off-by-one": "array-bounds",
     "int-div-real": "int-division",
+    # 03.12.2026: правило type-mismatch
+    "pow-func": "type-mismatch", "string-plus": "type-mismatch", "bool-arith": "type-mismatch",
+    "real-to-int": "type-mismatch",
 }
-# не компилируются, а линтер молчит: нужна проверка типов (02.12.2026)
-MISSED = {
-    "pow-func": "неизвестная функция: вызовы X( не проверяются, это может быть библиотека",
-    "string-plus": "строки через +: нужны типы выражения",
-    "bool-arith": "BOOL в арифметике: нужны типы выражения",
-    "real-to-int": "REAL в INT без преобразования: нужны типы выражения",
-}
+# не компилируются, а линтер молчит (с 03.12.2026 таких нет: последние четыре закрыло type-mismatch)
+MISSED = {}
 CLEAN = {"bool-lower", "one-line"}
 
 fail = 0
