@@ -4370,6 +4370,13 @@ def analyze_c4(src, profiles=None, lang="ru") -> Report:
     rep = analyze(ET.tostring(root, encoding="utf-8"), profiles=profiles, lang=lang)
     rep.name = proj.name
 
+    # Функции неявного контроля (CheckBounds, CheckDiv…) в CODESYS 4 1.x не включить: в среде
+    # нет команды их добавить, а POU с таким именем компилятор не подхватывает — проверено
+    # c4-cli 03.12.2026 (код с CheckBounds и без него одного размера, явный вызов — больше).
+    # Совет, которому нельзя последовать, — не находка.
+    rep.findings = [f for f in rep.findings if f.rule not in (
+        "missing-implicit-checks", "implicit-check-disabled", "broken-implicit-check")]
+
     gvl_unknown = any(u["key"] == "gvl" for u in proj.unsupported)
     if gvl_unknown:
         # глобалы объявлены в файле, который мы не читаем: «нет в GVL» было бы ложью

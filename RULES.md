@@ -327,7 +327,7 @@ Severity: 🔴 high · 🟠 medium · ⚪ low.
 - Or divide by a real constant: `x / 10.0` instead of `x / 10`.
 
 ### `missing-implicit-checks` · No POUs for implicit checks (runtime guards)
-**Reads:** The project has no implicit check functions (CheckBounds, CheckDivReal, CheckRange…, CheckPointer). They are added manually; without them the runtime does NOT intercept array-bounds overruns, division by zero and the like. Instead of graceful handling you get an exception or memory corruption.
+**Reads:** The project has no implicit check functions (CheckBounds, CheckDivReal, CheckRange…, CheckPointer). They are added manually; without them the runtime does NOT intercept array-bounds overruns, division by zero and the like. Instead of graceful handling you get an exception or memory corruption. Not applied to CODESYS 4 1.x: such functions cannot be added there (the IDE has no command for it, and the compiler ignores a POU with that name).
 
 **Example and details:** https://plc-linter.com/rules/missing-implicit-checks
 

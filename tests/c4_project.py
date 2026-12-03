@@ -116,6 +116,9 @@ xml = ET.tostring(c4_project.to_plcopen(cp), encoding="unicode")
 check('<ns0:method name="Scale"' in xml and '<ns0:action name="Clear"' in xml and 'name="ST_Pump"' in xml,
       "в дереве PLCopen: method, action и dataType структуры")
 
+check(not any(f.rule == "missing-implicit-checks" for f in rep.findings + clean.findings),
+      "«нет функций неявного контроля» на CODESYS 4 не выдаётся: добавить их там нельзя")
+
 print("2. задачи и устройство из JSON")
 check(os.path.exists(os.path.join(ST_BUGS, APP + "main.json"))
       and not os.path.exists(os.path.join(ST_BUGS, APP + "TaskConfiguration.json")),
