@@ -9,7 +9,8 @@
                      задач лежит в main.json, а не в TaskConfiguration.json
   ld_cells.fbsdev  — по сети LD на каждый элемент модели; собирается компилятором без ошибок
   ld_bugs.fbsdev   — LD с засеянными ошибками: PT := T#0S, деление на 0, присваивание самой
-                     себе, необъявленная переменная, неизвестный элемент модели
+                     себе, необъявленная переменная (в контакте и в ST-блоке), неизвестный
+                     элемент модели
   st_clean.fbsdev  — чистый ST: GVL в NAMESPACE, метод, действие и свойство ФБ
                      (`FB.fb.st^/`), интерфейс, структура, union, alias; компилируется,
                      находок по коду нет
@@ -353,6 +354,10 @@ LD_CELLS = [
                    coil("bGt"))),
     net("c12", seq(contact("bAlarm"), {"$type": "Jump", "Target": "skip"})),
     net("c13", seq(contact("bStop"), {"$type": "Return"}), Label="skip"),
+    # ST-блок в цепи: код проверяется как ST, комментарий // внутри не съедает код
+    net("c14", seq(contact("bRun"), {"$type": "StructuredTextBlock",
+                                     "Code": "// сумма двух входов\niSum := iA + iB;"},
+                   coil("bOut1"))),
 ]
 
 LD_BUGS_DECL = """\
@@ -373,6 +378,7 @@ LD_BUGS = [
     net("b3", seq(contact("bSelf"), coil("bSelf"))),
     net("b4", seq(contact("bMissing"), coil("bOut"))),
     net("b5", seq(contact("bRun"), {"$type": "FutureElement", "Operand": op("bRun")}, coil("bOut"))),
+    net("b6", seq(contact("bRun"), {"$type": "StructuredTextBlock", "Code": "iQ := iA + kGone;"})),
 ]
 
 

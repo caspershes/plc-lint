@@ -407,6 +407,12 @@ def main(argv=None):
             print(f"не найден: {path}", file=sys.stderr)
             failed = True
             continue
+        except engine.NoProgramError:
+            print(f"{os.path.basename(path)}: файл открылся, но ни одной программы (POU) не прочитано — "
+                  f"оценки нет. Если программы в проекте есть, это вариант формата, который PLC Lint "
+                  f"ещё не знает: https://github.com/caspershes/plc-lint/issues", file=sys.stderr)
+            failed = True
+            continue
         except engine.NotPlcOpenError as e:
             print(f"{os.path.basename(path)}: это не экспорт PLCopenXML ({e})", file=sys.stderr)
             failed = True

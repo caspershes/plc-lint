@@ -2146,6 +2146,88 @@ def heur_signal_without_source(pous, decl, root, screen_reads=(), screen_writes=
     return hits
 
 
+def io_channels(root):
+    """{ключ переменной: {«input», «output»}} — к чему переменная заведена в дереве устройств.
+
+    Два источника одной формы `Application.<путь>`: параметры устройств в PLCopenXML от
+    CODESYS (`<Attributes channel="output"/>` + `<Mapping>`) и привязки, перенесённые из
+    .export (addData «io-bindings», см. export_file.to_plcopen). Направление неизвестно —
+    пустая строка: тогда переменная «заведена», но вход это или выход, не утверждаем."""
+    out = {}
+
+    def add(path, direction):
+        m = _APPVAR_RE.search(path or "")
+        if not m:
+            return
+        parts = re.sub(r"\[[^\]]*\]", "", m.group(1)).split(".")
+        # системные структуры среды (TargetVars.stBuzzer.xOn) — не сигналы проекта
+        if parts[0].lower() == "targetvars":
+            return
+        out.setdefault(_sws_base(m.group(1)), set()).add(direction or "")
+        # список глобалов с другим именем (`GVL_IO.x`): ключом служит и второй компонент —
+        # какой из двух объявлен, решает вызывающий
+        if len(parts) > 1 and parts[0].lower() != "gvl":
+            out.setdefault(parts[1].lower(), set()).add(direction or "")
+
+    for el in root.iter():
+        tag = loc(el)
+        if tag == "Parameter":
+            mp = next((c for c in el if loc(c) == "Mapping"), None)
+            if mp is None or not (mp.text or "").strip():
+                continue
+            at = next((c for c in el if loc(c) == "Attributes"), None)
+            add(mp.text, (at.get("channel") or "").lower() if at is not None else "")
+        elif tag == "binding" and el.get("variable"):
+            add(el.get("variable"), el.get("direction") or "")
+    return out
+
+
+def heur_output_never_written(pous, decl, root, screen_writes=()):
+    """Выход заведён на канал DO/AO, а программа в него не пишет ни разу.
+
+    Боевой случай (независимый замер, 03.12.2026): «сигнал аварии на горелку» заведён на
+    выход модуля, а ни одна строка программы его не формирует — горелка аварии от ПЛК не
+    получит никогда. Зеркало `signal-without-source`: там вход без источника, здесь выход
+    без автора. Только выходы с ЯВНЫМ направлением (`channel="output"`); упомянутое в
+    графике и записанное экраном не трогаем.
+
+    И только сигналы аварии по имени или комментарию: обычный выход пуска (`shreder_run`) в
+    панельных ПЛК законно переключает экран, а в PLCopenXML привязок экрана не видно — на
+    таком проекте (корпус, 6 из 6) правило без этого фильтра обвиняло бы панель."""
+    chans = io_channels(root)
+    outs = {k for k, d in chans.items() if "output" in d}
+    if not outs:
+        return []
+    graph = set()
+    for pou in root.iter(q("pou")):
+        for b in pou.iter(q("body")):
+            for m in _SWS_IDENT.finditer(graphical_text(b)):
+                graph.add(_sws_base(m.group(1)))
+    written = set()
+    for _name, d in pous.items():
+        src = blank_comments(d.get("fulltext", d["body"]))
+        for m in _SWS_WRITE.finditer(src):
+            written.add(_sws_base(m.group(1) or m.group(2)))
+    written |= {_sws_base(n) for n in screen_writes}
+    declared = {st_key(v): v for v in decl}
+    docs = {}
+    for v in root.iter(q("variable")):
+        d = v.find(q("documentation"))
+        if d is not None:
+            docs.setdefault((v.get("name") or "").lower(), " ".join("".join(d.itertext()).split()))
+    hits = []
+    for k in sorted(outs):
+        if k in written or k in graph or k not in declared:
+            continue
+        if not (_ONW_ALARM.search(k) or _ONW_ALARM.search(docs.get(k, ""))) or _SWS_SCREEN.search(k):
+            continue
+        hits.append(declared[k])
+    return hits
+
+
+_ONW_ALARM = re.compile(r"alarm|avar|fault|error|trip|авари|неиспр|отказ", re.I)
+
+
 # ---------- правила по CODESYS ExportFile: параметры модулей и экраны ----------
 # В PLCopenXML этого нет вовсе: ни «Параметров устройства», ни привязок визуализации.
 # Поэтому класс дефектов ниже не проверяет ни один статический анализатор — все читают ST.
@@ -2620,11 +2702,14 @@ def heur_empty_branch(pous):
     return hits
 
 
-def heur_unused_local(pous):
-    """Локальная переменная (VAR) не встречается ни в теле, ни в actions/methods."""
+def heur_unused_local(pous, extra=""):
+    """Локальная переменная (VAR) не встречается ни в теле, ни в actions/methods.
+
+    extra — имена, упомянутые ВНЕ разобранного кода (привязки экранов, неразобранные файлы
+    проекта CODESYS 4): то, что встречается там, неиспользуемым не объявляем."""
     hits = []
     for name, d in pous.items():
-        text = strip_comments(d.get("fulltext", d["body"]))
+        text = strip_comments(d.get("fulltext", d["body"])) + "\n" + (extra or "")
         for v, kw in iter_vars(d["iface"], tags={"localVars"}):
             vn = v.get("name")
             if not vn:
@@ -2647,7 +2732,7 @@ def heur_div_zero(pous):
     return hits
 
 
-def heur_case_without_else(pous, root=None):
+def heur_case_without_else(pous, root=None, screen_writes=()):
     """CASE без ELSE — неучтённые значения селектора молча игнорируются.
     Консервативно: если МЕЖДУ CASE и END_CASE есть любой ELSE (в т.ч. вложенного IF),
     не флагуем → нет ложных срабатываний, возможны ложноотрицательные.
@@ -2655,7 +2740,11 @@ def heur_case_without_else(pous, root=None):
     Второе исключение — селектор, который приходит в ФБ только литералами из покрытого
     множества (`fb(sel := 2)` во всех местах вызова при метках 1 и 2): неучтённому
     значению взяться неоткуда. Это доказывается только когда видно всё — см.
-    `_case_selector_covered`; при любом сомнении находка остаётся."""
+    `_case_selector_covered`; при любом сомнении находка остаётся.
+
+    Третье — селектор, локальная переменная этого POU, которую пишут только целыми
+    литералами из меток, и начальное значение тоже из меток (`state := 1` в ветвях автомата
+    состояний при метках 0 и 1): см. `_case_selector_literals`."""
     hits = []
     for name, d in pous.items():
         lines = strip_comments(d["body"]).splitlines()
@@ -2686,6 +2775,8 @@ def heur_case_without_else(pous, root=None):
                     if root is not None and _case_selector_covered(
                             name, d, lines[start:idx + 1], pous, root):
                         continue
+                    if _case_selector_literals(name, d, lines[start:idx + 1], pous, screen_writes):
+                        continue
                     hits.append((name, start + 1))
     return hits
 
@@ -2703,12 +2794,32 @@ _CASE_LABEL = re.compile(r"^\s*(\d[\d\s,.]*?)\s*:(?!=)", re.M)
 
 
 def _case_labels(block):
-    """Целые метки CASE: `1:`, `1, 2:`, `3..5:`. None — если есть вложенный CASE
-    (его метки смешались бы с нашими) или метка, которую не разобрать."""
-    if len(re.findall(r"\bCASE\b", "\n".join(block[1:]), re.I)) > 0:
-        return None
+    """Целые метки CASE: `1:`, `1, 2:`, `3..5:`. Вложенные CASE … END_CASE вырезаются (их
+    метки — не наши). None — если метку не разобрать или вложенность не сходится."""
     first = _CASE_SEL.search(block[0])
+    if not first:
+        return None
     text = "\n".join([block[0][first.end():]] + block[1:])
+    # вложенные CASE — пробелами (переносы строк сохраняются, `^` метки не съезжает)
+    out, depth, pos = [], 0, 0
+    for m in re.finditer(r"\b(END_CASE|CASE)\b", text, re.I):
+        if m.group(1).upper() == "CASE":
+            if depth == 0:
+                out.append(text[pos:m.start()])
+                pos = m.start()
+            depth += 1
+        else:
+            if depth == 0:
+                out.append(text[pos:m.start()])   # END_CASE нашего блока
+                pos = len(text)
+                break
+            depth -= 1
+            if depth == 0:
+                out.append(re.sub(r"[^\n]", " ", text[pos:m.end()]))
+                pos = m.end()
+    if depth:
+        return None
+    text = "".join(out) + (text[pos:] if pos < len(text) else "")
     labels = set()
     for m in _CASE_LABEL.finditer(text):
         for part in m.group(1).split(","):
@@ -2774,6 +2885,62 @@ def _case_selector_covered(name, d, block, pous, root):
                     return False
                 sites += 1
     return sites > 0
+
+
+_INT_TYPES = {"SINT", "INT", "DINT", "LINT", "USINT", "UINT", "UDINT", "ULINT",
+              "BYTE", "WORD", "DWORD", "LWORD"}
+
+
+def _case_selector_literals(name, d, block, pous, screen_writes=()):
+    """Селектор — локальная (VAR) целая переменная этого POU; все записи в неё в POU (тело,
+    действия, методы) — целые литералы из меток, начальное значение тоже из меток. Тогда
+    неучтённому значению взяться неоткуда, ELSE не нужен.
+
+    Отказываемся (находка остаётся), если: селектор не локальная или не целая; есть запись
+    не литералом или литералом вне меток, `=>`, ADR/REF, селектор передан в вызов (вход
+    VAR_IN_OUT его перепишет); у PROGRAM — запись снаружи `prog.sel :=` в другом POU или с
+    экрана (локальные программы экран писать умеет)."""
+    m = _CASE_SEL.search(block[0])
+    if not m:
+        return False
+    sel = m.group(1)
+    locs = {k.lower(): (t or "").upper() for k, t in _iface_names(d.get("iface"), "localVars").items()}
+    if locs.get(sel.lower()) not in _INT_TYPES:
+        return False
+    labels = _case_labels(block)
+    if not labels:
+        return False
+    init = None
+    iface = d.get("iface")
+    sec = iface.find(q("localVars")) if iface is not None else None
+    for v in (sec.findall(q("variable")) if sec is not None else []):
+        if (v.get("name") or "").lower() == sel.lower():
+            sv = v.find(".//" + q("simpleValue"))
+            init = (sv.get("value") or "").strip() if sv is not None else "0"
+    if init is None or not init.isdigit() or int(init) not in labels:
+        return False
+    text = st_mask(d.get("fulltext", d["body"]))
+    writes = list(ident_re(sel, r"\s*:=\s*([^;]*);").finditer(text))
+    # ни одной записи в POU: значение приходит не отсюда (у программы — с экрана или из
+    # другой программы), автомата состояний нет — доказывать нечего
+    if not writes:
+        return False
+    for w in writes:
+        if not w.group(1).strip().isdigit() or int(w.group(1)) not in labels:
+            return False
+    if ident_re(sel).search(" ".join(a for _n, a, _s, _e in st_calls(text))) or \
+            re.search(r"=>\s*" + re.escape(sel) + r"\b", text, re.I) or \
+            re.search(r"\b(?:ADR|REF|REFERENCE|SIZEOF)\s*\(\s*" + re.escape(sel) + r"\b", text, re.I):
+        return False
+    if d.get("kw") == "PROGRAM":
+        qual = re.escape(name) + r"\s*\.\s*" + re.escape(sel)
+        for pn, pd in pous.items():
+            if pn != name and re.search(qual + r"\s*:=", st_mask(pd.get("fulltext", pd["body"])), re.I):
+                return False
+        sw = {str(x).lower() for x in screen_writes}
+        if sel.lower() in sw or f"{name}.{sel}".lower() in sw:
+            return False
+    return True
 
 
 NESTING_MAX = 4  # глубже — трудно читать/сопровождать
@@ -4112,6 +4279,12 @@ class NotPlcOpenError(Exception):
     """Валидный XML, но не экспорт PLCopenXML: не тот корень/namespace, либо с DTD/сущностями."""
 
 
+class NoProgramError(NotPlcOpenError):
+    """Файл разобран, но ни одной программы (POU) из него не прочитано. Отчёт по такому
+    файлу — «96 из 100» по пустому месту, поэтому вместо него ошибка. Наследует
+    NotPlcOpenError, чтобы любое место, где ловят ошибку формата, поймало и эту."""
+
+
 # карта правил: (severity, человекочитаемый заголовок)
 RULES = {
     "undeclared-global": ("high", "Опечатка в имени глобала (gvl.*)"),
@@ -4159,6 +4332,7 @@ RULES = {
     "fb-preset-missing": ("high", "У экземпляра нигде не задана уставка"),
     "always-false-condition": ("high", "Условие не выполнится ни при каких значениях"),
     "signal-without-source": ("medium", "Аварию никто не формирует"),
+    "output-never-written": ("medium", "Выход на канале никто не пишет"),
     "unsigned-vs-zero": ("medium", "Беззнаковое сравнивается с нулём"),
     # из ревью двух реальных проектов: каждое правило выведено из живого дефекта;
     # severity не выше medium, пока нет второго живого примера с другого проекта
@@ -4235,10 +4409,21 @@ def analyze_export(src, profiles=None, lang="ru") -> Report:
         return i18n.detail(lang, key, **kw)
 
     name = os.path.splitext(os.path.basename(src))[0] if isinstance(src, str) else "project"
+    if hasattr(src, "read"):
+        src = src.read()                   # файловый объект: байты нужны ещё раз ниже
     ex = export_file.read(src)
+    # Экспорт только устройств и экранов — законный вход (правила по модулям работают без
+    # POU). Но если тексты программ в файле есть, а не прочитано ни одной, — это не «проект
+    # без ошибок», а формат, который мы не поняли (так было с TextBlobForSerialisation).
+    # Признак «не поняли формат» — тексты в файле есть, а не прочитано ни одного: выгрузка
+    # одних экранов (тексты визуализаций прочитаны, программ нет) — законный вход.
+    if not ex.code:
+        raw = src if isinstance(src, (bytes, bytearray)) else open(src, "rb").read()
+        if b"TextDocument" in raw:
+            raise NoProgramError("texts present, none read")
     reads, writes = ex.refs()
     rep = analyze(ET.tostring(export_file.to_plcopen(ex, name), encoding="utf-8"),
-                  profiles=profiles, lang=lang,
+                  profiles=profiles, lang=lang, allow_empty=True,
                   extra_refs={"text": ex.ref_text(), "reads": reads, "writes": writes})
     rep.name = name
 
@@ -4262,6 +4447,13 @@ def analyze_export(src, profiles=None, lang="ru") -> Report:
     rep.device = {"devices": [{"name": d.name, "params": len(d.params)} for d in ex.devices],
                   "visus": [{"name": v.name, "elements": len(v.elements)} for v in ex.visus]}
     rep.units = len(ex.devices) + len(ex.visus)
+    # графика (CFC/FBD/LD) в .export перенесена только именами с подписей элементов: сказать
+    # это в отчёте, чтобы «замечаний нет» по такому POU не читалось как «проверено»
+    graphic = [c.decl_name or c.name for c in ex.code if c.graphic is not None and not c.body.strip()
+               and c.kind in ("program", "functionBlock", "function")]
+    if graphic:
+        rep.notes.append(i18n.term(lang, "note.graphic_names_only", n=len(graphic),
+                                   names=", ".join(graphic[:5]) + (" …" if len(graphic) > 5 else "")))
     return rep
 
 
@@ -4355,6 +4547,22 @@ def heur_undeclared_var(pous, known, skip_calls=False, namespaces=None):
     return hits
 
 
+def _c4_unparsed_names(proj, limit=2_000_000):
+    """Идентификаторы из неразобранных файлов проекта CODESYS 4 (по Project.unsupported)."""
+    names, seen = set(), set()
+    for u in proj.unsupported:
+        rel = (u.get("path") or "").split(":")[0]
+        if not rel or rel in seen:
+            continue
+        seen.add(rel)
+        path = os.path.join(proj.path, rel)
+        if not os.path.isfile(path) or os.path.getsize(path) > limit:
+            continue
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            names.update(m.lower() for m in re.findall(r"\b[A-Za-z_]\w*\b", fh.read()))
+    return names
+
+
 def analyze_c4(src, profiles=None, lang="ru") -> Report:
     """Разбор проекта CODESYS 4 прямо из папки `.fbsdev` (см. c4_project.py).
 
@@ -4367,7 +4575,17 @@ def analyze_c4(src, profiles=None, lang="ru") -> Report:
 
     proj = c4_project.read(src)
     root = c4_project.to_plcopen(proj)
-    rep = analyze(ET.tostring(root, encoding="utf-8"), profiles=profiles, lang=lang)
+    # Имена из файлов, которые не разобраны («не поддержано», LD с непереведённым элементом):
+    # их могут вызывать, читать и писать там. Для правил «не используется / не вызывается /
+    # нет источника» это такие же использования, как привязки экранов в .export: находку по
+    # такому имени не выдаём. Чтения оттуда НЕ добавляем — иначе «читается, но не пишется»
+    # появилось бы из файла, который мы не понимаем.
+    unparsed = _c4_unparsed_names(proj)
+    rep = analyze(ET.tostring(root, encoding="utf-8"), profiles=profiles, lang=lang,
+                  # «имя()» — dead_pous считает использованием только вызов или тип
+                  extra_refs={"text": " ".join(f"{n}();" for n in sorted(unparsed)),
+                              "writes": unparsed}
+                  if unparsed else None)
     rep.name = proj.name
 
     # Функции неявного контроля (CheckBounds, CheckDiv…) в CODESYS 4 1.x не включить: в среде
@@ -4435,6 +4653,8 @@ def analyze_c4(src, profiles=None, lang="ru") -> Report:
             f.file = files[f.pou]
 
     rep.notes = [c4_project.unsupported_text(u, lang) for u in proj.unsupported]
+    if unparsed:
+        rep.notes.append(i18n.term(lang, "note.unparsed_names"))
     rep.coverage["ld_to_st"] = sum(1 for p in proj.pous if p.lang == "ld")
     if proj.device:
         rep.device["controller_label"] = " ".join(
@@ -4445,7 +4665,7 @@ def analyze_c4(src, profiles=None, lang="ru") -> Report:
     return rep
 
 
-def analyze(src, profiles=None, lang="ru", extra_refs=None) -> Report:
+def analyze(src, profiles=None, lang="ru", extra_refs=None, allow_empty=False) -> Report:
     """src: путь (str), bytes или file-like. profiles — набор опциональных стандарт-профилей
     (напр. {'plcopen-naming'}). lang — язык заголовков/деталей находок (ru/en).
 
@@ -4518,6 +4738,8 @@ def analyze(src, profiles=None, lang="ru", extra_refs=None) -> Report:
     modified = (ch.get("modificationDateTime") or "") if ch is not None else ""
 
     pous, rendered = extract(root)
+    if not pous and not allow_empty:
+        raise NoProgramError("no POU")
     decl = globals_of(root)
     local_arrays, global_arrays = collect_arrays(pous, root)
 
@@ -4634,6 +4856,12 @@ def analyze(src, profiles=None, lang="ru", extra_refs=None) -> Report:
             detail=D("always-false-condition", what=i18n.term(lang, "af." + kind),
                      val=i18n.term(lang, "af.false" if val is False else "af.true"),
                      steps=steps)))
+
+    for var in heur_output_never_written(pous, decl, root, _xwrites):
+        findings.append(Finding(
+            rule="output-never-written", severity=_sev("output-never-written"),
+            title=T("output-never-written"), pou=i18n.term(lang, "scope.project"), line=0,
+            detail=D("output-never-written", var=var)))
 
     for var, readers, confirmed in heur_signal_without_source(pous, decl, root,
                                                                _xreads, _xwrites):
@@ -4800,7 +5028,7 @@ def analyze(src, profiles=None, lang="ru", extra_refs=None) -> Report:
             rule="empty-branch", severity=_sev("empty-branch"), title=T("empty-branch"),
             pou=nm, line=i, detail=i18n.term(lang, desc)))
 
-    for nm, i in heur_case_without_else(pous, root):
+    for nm, i in heur_case_without_else(pous, root, _xwrites):
         findings.append(Finding(
             rule="case-without-else", severity=_sev("case-without-else"),
             title=T("case-without-else"), pou=nm, line=i,
@@ -4812,7 +5040,7 @@ def analyze(src, profiles=None, lang="ru", extra_refs=None) -> Report:
             pou=nm, line=i, detail=D("deep-nesting", depth=depth, max=NESTING_MAX)))
 
     unused_by_pou = {}
-    for nm, vn in heur_unused_local(pous):
+    for nm, vn in heur_unused_local(pous, extra=_xtext):
         unused_by_pou.setdefault(nm, []).append(vn)
     for nm, vs in unused_by_pou.items():
         shown = M([f"`{v}`" for v in vs], 8)

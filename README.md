@@ -46,7 +46,7 @@ Real findings from 8 real boiler-house projects (CODESYS 3.5 SP17, scores 62–8
 Plus hygiene: magic numbers, dead POUs, bloated routines, missing comments,
 naming-standard profiles, device/IO-mapping summary.
 
-**All 58 rules, with what each one reads and how to fix it: [RULES.md](RULES.md).**
+**All 59 rules, with what each one reads and how to fix it: [RULES.md](RULES.md).**
 Each rule also has its own page with a bad and a fixed code example: [plc-linter.com/rules](https://plc-linter.com/rules).
 A known-bad project you can upload yourself, with every expected finding listed:
 [examples/](examples/).
@@ -73,6 +73,11 @@ works there too, plus five checks that no analyser does, because every analyser 
 | one variable under two captions | a copied element kept its neighbour's binding: "pump 2" shows pump 1 |
 | caption number ≠ variable index | "Boiler 3" next to `alarm_kotel[2]` |
 
+Both ways CODESYS stores program text in an `.export` are read: line by line, and as one
+block, as CODESYS 3.5.10 and the environments built on it write it. A file whose program
+texts could not be read gets a plain "no program was read" instead of a report: an empty
+analysis never shows up as a clean score.
+
 The task configuration is laid out differently in an export, so the watchdog and
 duplicate-Modbus-address rules stay silent there, so run the PLCopenXML export too if you
 need those. How the format is parsed, and the three things that cost time:
@@ -91,7 +96,7 @@ python cli.py .                   # a repository: .fbsdev folders are found recu
 
 All rules run on it. Structured Text is read as is, and Ladder networks are translated
 into the equivalent ST (contacts in series and in parallel, negated and edge contacts,
-coils, set/reset, blocks with EN/ENO, jumps), so the logic rules see the rungs and not
+coils, set/reset, blocks with EN/ENO, jumps, ST blocks), so the logic rules see the rungs and not
 only the names. Task configuration and the device come from the project's JSON files, so
 the watchdog rule works here too. One rule exists only for this format: a variable that is
 used but declared nowhere, which CODESYS 4 would refuse to build. Findings point at the
@@ -99,8 +104,9 @@ source file and line, e.g. `Application.iecapp^/PLC_PRG.prg.st:12`, so in GitHub
 they land as annotations on the right line.
 
 Methods, actions and properties of a POU, global variable lists in a namespace,
-interfaces, structures, unions and aliases are all read. Not read yet, and listed in the
-report as such instead of being skipped silently: ST blocks inside a Ladder network. Synthetic
+interfaces, structures, unions and aliases are all read, and so are ST blocks inside a
+Ladder network. Not read yet, and listed in the report as such instead of being skipped
+silently: a property written in Ladder. Synthetic
 projects with every expected finding: [`examples/c4/`](examples/c4/).
 Among them is a realistic heating substation written for CODESYS 4 and built with its
 compiler: weather-compensated heating with a return limit, a duty/standby pump pair, hot
@@ -135,7 +141,7 @@ python cli.py p.xml --fail-on high       # exit code 1 if there are high-severit
 python cli.py p.xml --profile heating    # optional rule profiles: heating, plcopen-naming
 ```
 
-The report is identical to the hosted one: same 58 rules, same engine file. What the
+The report is identical to the hosted one: same 59 rules, same engine file. What the
 hosted version adds: sharing a link, history across builds, diffs between two exports,
 the acceptance protocol and the signed certificate. What only the local version does:
 `.export`, the same rules plus the five device-and-visualisation checks above. A 30 MB
@@ -244,7 +250,7 @@ Using CODESYS 4? It has no static analysis of its own yet; see
 
 | | |
 |---|---|
-| `engine.py` | the analyzer: parser + all 58 rules |
+| `engine.py` | the analyzer: parser + all 59 rules |
 | `i18n.py` | rule titles, explanations and fixes (EN/RU) |
 | `cli.py` | local runner: console + HTML + JSON |
 | `c4_project.py` | reader for CODESYS 4 project folders (`.fbsdev`, `.fbsws`) |

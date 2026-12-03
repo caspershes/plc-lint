@@ -162,16 +162,19 @@ expect_st = [
     "IF bAlarm THEN JMP skip; END_IF;",                  # переход
     "skip:",                                             # метка сети
     "IF bStop THEN RETURN; END_IF;",                     # возврат
+    "(* сумма двух входов *) iSum := iA + iB;",          # ST-блок: код как есть, // → (* *)
+    "bOut1 := bRun;",                                    # поток через ST-блок без изменений
 ]
 check(st == expect_st, "перевод совпадает с ожидаемым" + ("" if st == expect_st else
                                                           f"\n      получено: {st}"))
 for n, s in lines.items():
     s = s.strip()
     src = file_line(LD_CELLS, ld.rel, n)
-    kind = ("Coil" if ":=" in s and not s.startswith(("IF", "tDelay(", "tElapsed", "iSum"))
+    kind = ("StructuredTextBlock" if s.startswith("(* сумма") else
+            "Coil" if ":=" in s and not s.startswith(("IF", "tDelay(", "tElapsed", "iSum"))
             else None)
     if kind and "bLatch" not in s:
-        check(f'"{kind}"' in src, f"строка {n} `{s}` стоит на катушке в JSON")
+        check(f'"{kind}"' in src, f"строка {n} `{s}` стоит на элементе {kind} в JSON")
 check('"Jump"' in file_line(LD_CELLS, ld.rel, next(n for n, s in lines.items() if "JMP" in s)),
       "переход стоит на элементе Jump")
 check('"Block"' in file_line(LD_CELLS, ld.rel, next(n for n, s in lines.items() if s.startswith("tDelay("))),
@@ -184,7 +187,7 @@ print("4. LD с засеянными ошибками")
 bugs = engine.analyze_c4(LD_BUGS)
 bl = APP + "bugs.prg.ld"
 want = {"timer-zero-pt", "div-by-zero", "self-assignment", "undeclared-variable"}
-by = {f.rule: f for f in bugs.findings if f.file == bl}
+by = {f.rule: f for f in bugs.findings if f.file == bl and "kGone" not in f.detail}
 check(want <= set(by), f"найдены {sorted(want)}" + ("" if want <= set(by) else f" — есть только {sorted(by)}"))
 for rule, elem in (("timer-zero-pt", "Block"), ("div-by-zero", "Block"),
                    ("self-assignment", "Coil"), ("undeclared-variable", "Coil")):
@@ -193,6 +196,9 @@ for rule, elem in (("timer-zero-pt", "Block"), ("div-by-zero", "Block"),
               f"{rule}: строка {by[rule].line} — элемент {elem} в JSON")
 check("bMissing" in by.get("undeclared-variable", engine.Finding("", "", "", "")).detail,
       "необъявленная переменная LD названа")
+kg = next((f for f in bugs.findings if f.rule == "undeclared-variable" and "kGone" in f.detail), None)
+check(kg is not None and '"StructuredTextBlock"' in file_line(LD_BUGS, bl, kg.line),
+      "необъявленная в ST-блоке цепи LD: строка — элемент StructuredTextBlock в JSON")
 check(any("FutureElement" in n and "не разобран" in n for n in bugs.notes),
       f"неизвестный элемент LD — строка «не разобран» в отчёте ({bugs.notes})")
 en = engine.analyze_c4(LD_BUGS, lang="en")

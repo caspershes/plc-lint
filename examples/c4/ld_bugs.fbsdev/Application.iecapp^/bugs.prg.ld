@@ -224,6 +224,26 @@ __BEGIN_IMPLEMENTATION('LD')
           }
         ]
       }
+    },
+    {
+      "$type": "Network",
+      "Id": "b6",
+      "Sequence": {
+        "$type": "Sequence",
+        "Elements": [
+          {
+            "$type": "Contact",
+            "Operand": {
+              "$type": "Operand",
+              "Expression": "bRun"
+            }
+          },
+          {
+            "$type": "StructuredTextBlock",
+            "Code": "iQ := iA + kGone;"
+          }
+        ]
+      }
     }
   ]
 }

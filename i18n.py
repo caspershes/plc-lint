@@ -698,6 +698,7 @@ STRINGS = {
     "api.err.empty": "Пустое тело: пришлите экспорт PLCopenXML или CODESYS .export.",
     "api.err.too_large": "Файл больше лимита {limit}.",
     "api.err.parse_error": "Не удалось разобрать XML: {e}.",
+    "api.err.no_program": "Файл открылся, но ни одной программы (POU) из него не прочитано: оценки нет, проверять нечего.",
     "api.err.not_plcopen": ("Это не экспорт PLCopenXML и не CODESYS .export: корень должен быть "
                             "<project> в пространстве имён PLCopen или <ExportFile>."),
     "api.unit_mb": "{n} МБ",
@@ -793,6 +794,10 @@ STRINGS = {
     "err.batch_empty": "пустой файл",
     "err.batch_parse": "не PLCopenXML / ошибка разбора",
     "err.batch_not_plcopen": "не экспорт PLCopenXML",
+    "err.batch_no_program": "программы не прочитаны",
+    "err.no_program": ("Файл открылся, но ни одной программы (POU) из него не прочитано, поэтому оценки нет: "
+                       "проверять нечего. Если программы в проекте есть, это вариант формата, который PLC Lint "
+                       "ещё не знает: напишите нам через форму обратной связи, разберём."),
     "err.not_plcopen": ("Файл — валидный XML, но это не экспорт PLCopenXML (или содержит DTD). "
                         "Нужен экспорт проекта: в CODESYS — Project → Export PLCopenXML "
                         "(корень должен быть <project>). Загрузите именно его."),
@@ -1378,6 +1383,7 @@ STRINGS = {
     "api.err.empty": "Empty body: send a PLCopenXML export or a CODESYS .export file.",
     "api.err.too_large": "The file exceeds the {limit} limit.",
     "api.err.parse_error": "Could not parse XML: {e}.",
+    "api.err.no_program": "The file opened, but not a single program (POU) was read from it: no score, nothing to check.",
     "api.err.not_plcopen": ("Not a PLCopenXML export or a CODESYS .export: the root must be "
                             "<project> in the PLCopen namespace, or <ExportFile>."),
     "api.unit_mb": "{n} MB",
@@ -1471,6 +1477,10 @@ STRINGS = {
     "err.batch_empty": "empty file",
     "err.batch_parse": "not PLCopenXML / parse error",
     "err.batch_not_plcopen": "not a PLCopenXML export",
+    "err.batch_no_program": "no programs read",
+    "err.no_program": ("The file opened, but not a single program (POU) was read from it, so there is no score: "
+                       "there is nothing to check. If the project does have programs, this is a format variant "
+                       "PLC Lint does not know yet: tell us through the feedback form and we will look into it."),
     "err.not_plcopen": ("The file is valid XML but not a PLCopenXML export (or contains a DTD). "
                         "A project export is required: in CODESYS: Project → Export PLCopenXML "
                         "(the root must be <project>). Please upload that file."),
@@ -1511,6 +1521,7 @@ ACCEPTANCE_Q = {
     "fb-preset-missing": "У экземпляра нигде не задана уставка ({n}). Какая выдержка здесь подразумевалась?",
     "always-false-condition": "Есть условия, которые после подстановки значений этого же скана не выполняются никогда ({n}). Что должно было происходить по этим условиям?",
     "signal-without-source": "Сигнал аварии читается в условиях, но его никто не формирует ({n}). Откуда он должен приходить — не дошла привязка или проверка написана «на будущее»?",
+    "output-never-written": "Выход заведён на канал модуля, а программа в него не пишет ни разу ({n}). Кто должен включать этот выход — забыли строку, или сигнал формирует другое устройство?",
     "unsigned-vs-zero": "Беззнаковая переменная сравнивается с нулём так, что результат известен заранее ({n}). Эта защита должна была работать?",
     "write-series-outlier": "В серии однотипных записей несколько строк пишут в другой буфер, ровно в дыру нумерации основного ({n}). Эти значения должны были уйти туда же, куда и соседние?",
     "array-write-overlap": "Одни и те же ячейки общего массива пишут два разных POU, один из них через указатель ({n}). Какое значение должно оказаться в этих регистрах?",
@@ -1571,6 +1582,7 @@ ACCEPTANCE_Q = {
     "fb-preset-missing": "The instance has no preset set anywhere ({n}). What delay was intended here?",
     "always-false-condition": "Some conditions never hold once same-scan assignments are substituted ({n}). What was supposed to happen on those conditions?",
     "signal-without-source": "An alarm signal is read in conditions but nothing ever sets it ({n}). Where should it come from: a missing binding, or a check written for later?",
+    "output-never-written": "An output is bound to a module channel, but the program never writes it ({n}). Who is supposed to drive it: a forgotten line, or another device?",
     "unsigned-vs-zero": "An unsigned variable is compared against zero so that the outcome is known in advance ({n}). Was that guard supposed to work?",
     "write-series-outlier": "In a series of uniform writes, some lines go to another buffer, exactly into a hole of the main buffer's numbering ({n}). Were these values meant to go where their neighbours go?",
     "array-write-overlap": "The same cells of a shared array are written by two different POUs, one of them through a pointer ({n}). Which value is supposed to end up in those registers?",
@@ -1671,6 +1683,7 @@ RULE_SHORT = {
     "fb-preset-missing": "PT у таймера или PV у счётчика не прописаны ни в вызове, ни в объявлении",
     "always-false-condition": "`NOT X AND X` после подстановки: строка в журнале есть, защиты нет",
     "signal-without-source": "блокировка читает сигнал, который навсегда остаётся в нуле",
+    "output-never-written": "сигнал для горелки или диспетчерской заведён на клемму, а программа его не формирует",
     "unsigned-vs-zero": "`cnt : UINT`, а в коде `IF cnt < 0` — ветвь никогда не исполняется",
     "write-series-outlier": "шесть строк `F(x, ADR(A[k]))`, а седьмая пишет в `B[k]` ровно в дыру нумерации A",
     "array-write-overlap": "функция через ADR кладёт по два слова и затирает регистры, выставленные другим POU",
@@ -1731,6 +1744,7 @@ RULE_SHORT = {
     "fb-preset-missing": "the preset (PT on a timer, PV on a counter) is set nowhere",
     "always-false-condition": "`NOT X AND X` after substitution: listed in the log, no protection",
     "signal-without-source": "an interlock reads a flag that stays at zero forever",
+    "output-never-written": "a burner or control-room signal is wired to a terminal, but the program never sets it",
     "unsigned-vs-zero": "`cnt : UINT` with `IF cnt < 0`: a branch that can never run",
     "write-series-outlier": "six lines `F(x, ADR(A[k]))` and a seventh into `B[k]`, right where A's numbering has a hole",
     "array-write-overlap": "a function given ADR() stores two words and overwrites registers set elsewhere",
@@ -1799,7 +1813,7 @@ RULE_HELP = {
     "implicit-check-disabled": "Функция контроля есть в проекте, но не активна: либо не зарегистрирована (нет метки CheckFunction — рантайм её не вызывает), либо для целой категории (границы/деление/диапазон/указатели) нет ни одной активной проверки.",
     "missing-implicit-checks": "В проекте нет функций неявного контроля (CheckBounds, CheckDivReal, CheckRange…, CheckPointer). Их добавляют вручную; без них рантайм НЕ перехватывает выход за границы массива, деление на ноль и т.п. — вместо мягкой обработки будет исключение или порча памяти. В CODESYS 4 1.x правило не применяется: добавить такие функции там нельзя (в среде нет команды, а POU с этим именем компилятор не подхватывает).",
     "timer-zero-pt": "PT задан нулём (T#0S) — таймер срабатывает в тот же скан, выдержки фактически нет. Обычно забытая или ошибочная уставка времени.",
-    "case-without-else": "CASE без ветви ELSE: если селектор примет значение, которого нет среди меток, не выполнится ничего — молчаливый пропуск (частый баг стейт-машин).",
+    "case-without-else": "CASE без ветви ELSE: если селектор примет значение, которого нет среди меток, не выполнится ничего — молчаливый пропуск (частый баг стейт-машин). Правило молчит, когда неучтённому значению взяться неоткуда: селектор — локальная переменная, которую сам POU пишет только числами из меток (и начальное значение из меток), или вход ФБ, на который во всех вызовах подано число из меток.",
     "deep-nesting": "Глубоко вложенные IF трудно читать и легко ошибиться в логике. Признак, что блок стоит упростить (ранние выходы, гварды) или вынести часть в отдельный FB/метод.",
     "self-assignment": "Строка вида `x := x;` — присваивание переменной самой себе: не делает ничего. Обычно опечатка в правой части (имелась в виду другая переменная) или остаток от удалённой логики.",
     "empty-branch": "Ветвь IF/ELSIF/ELSE или тело цикла пусты (`THEN END_IF`, `DO END_FOR`) — логику либо не дописали, либо вырезали при правке и забыли убрать конструкцию.",
@@ -1817,6 +1831,7 @@ RULE_HELP = {
     "fb-preset-missing": "Уставку таймера (PT) или счётчика (PV) можно задать тремя способами: аргументом вызова, присваиванием в поле `t.PT := …` или начальным значением в объявлении. Если её нет нигде, PT остаётся нулевым, и выход появляется в том же скане, в котором подняли вход. Код при этом выглядит правильным: вызов есть, выход читают, выдержки нет. От правила `timer-zero-pt` отличается тем, что там ноль написан явно, а здесь уставку просто забыли — и заметить это глазами труднее.",
     "always-false-condition": "Условие, которое после подстановки присваиваний этого же скана оказывается тождественно ложным (или тождественно истинным). Классика: одна программа формирует команду от датчика, другая проверяет аварию «команда есть, а датчика нет» — и после подстановки выходит `NOT X AND X`, то есть FALSE при любом X. Авария физически не может сработать: строка в журнале есть, защиты нет. Глазами это не ловится, потому что присваивание и проверка лежат в разных POU, а между ними — порядок вызова из PLC_PRG. Правило подставляет только то, что в этом скане известно точно: присваивание должно покрывать все пути исполнения, а программа-источник — вызываться раньше. Если переменной присвоено в нескольких ветвях, подставляется каждое значение, и правило срабатывает лишь когда константа выходит при всех.",
     "signal-without-source": "Булев сигнал состояния (авария, ошибка, неисправность) читается в условиях программы, но ни одна строка кода и ни один канал модуля его не записывают. Значит он навсегда остаётся в нуле: блокировка по аварии не сработает ни разу, лампа на мнемосхеме не загорится, в журнале останется мёртвая строка. На объекте такое выглядит как исправная защита — именно потому, что она не срабатывает. Типичная причина: сигнал ждали снаружи (его должны были завести электрики, или опрос по шине так и не дописали), а условие в коде уже стоит. Правило намеренно смотрит только на имена аварий и только на булевы: команды и уставки законно пишутся с экрана визуализации, а показания датчиков — прямо с канала, и в экспорте PLCopenXML ни того, ни другого не видно. Всё, что привязано к каналу в дереве устройств или упомянуто в графическом теле, правило не трогает.",
+    "output-never-written": "Переменная заведена на выход модуля (дискретный или аналоговый канал с направлением «выход»), её имя или комментарий говорит об аварии, а ни одна строка программы, ни один экран и ни одно графическое тело её не записывают. Значит выход навсегда выключен: горелка, щит или диспетчерская ждут от ПЛК сигнал аварии, а он не придёт никогда. Зеркало правила «аварию никто не формирует»: там вход без источника, здесь выход без автора. Правило намеренно смотрит только на выходы с явным направлением и только на аварийные по смыслу: обычные выходы пуска на панельных ПЛК законно переключает экран, а в PLCopenXML привязок экрана не видно. В .export привязки экранов видны и тоже учитываются.",
     "unsigned-vs-zero": "Беззнаковая переменная (UINT, UDINT, WORD, BYTE и подобные) сравнивается с нулём так, что ответ известен заранее: `x < 0` не бывает истинным, `x >= 0` не бывает ложным. Компилятор на это не жалуется, ветвь компилируется и никогда не исполняется. Чаще всего это не стиль, а след неверно выбранного типа: защиту от отрицательного значения написали осознанно, а тип её молча отменил — и там, где ожидался зажим в ноль, остаётся переполнение по кругу (0 − 1 у UINT даёт 65535). Отдельно опасен вариант `x >= 0` в условии аварии: оно выполняется всегда, и авария висит постоянно либо, наоборот, маскирует настоящую.",
     "write-series-outlier": "Блок однотипных записей в буфер обмена (`Real2word(x, ADR(wData[93]))`, `wData[95] := …`) обычно набирают копированием соседнего блока. Правило ищет в такой серии записи той же формы, которые уходят в ДРУГОЙ буфер, причём их номера лежат ровно в дыре нумерации основного: у основного буфера номера обрываются перед ними и продолжаются после. Это след строк, скопированных без замены имени буфера. Последствия двойные: в основном буфере эти ячейки не заполняются никогда (получатель видит нули), а в чужом буфере затираются значения, которые туда пишет кто-то другой. Компилятор и проверка границ здесь молчат: оба массива объявлены, индексы законные.",
     "array-write-overlap": "Общий массив обмена (регистры панели, Modbus, АСУ ТП) заполняют несколько POU, каждый свою часть. Правило складывает ячейки, которые каждый POU пишет по литеральному индексу, и ищет пересечения между разными POU. Учитывается ширина записи через указатель: если функции передают `ADR(A[k])` сериями с шагом 2, она пишет два слова, и `A[k+1]` тоже занята. Прямые записи `A[k] :=` из двух POU сами по себе не находка (так пишут осознанно: инициализация и работа, разные режимы), поэтому в пересечении обязательно участвует запись через указатель. Чем грозит: кто выполнится позже в скане, тот и победит, и значение другого POU до получателя не доходит; на экране мусор вместо выходов или времени работы.",
@@ -1859,7 +1874,7 @@ RULE_HELP = {
     "implicit-check-disabled": "A check function exists in the project but is not active: either not registered (no CheckFunction tag, so the runtime never calls it), or an entire category (bounds/division/range/pointers) has no active check.",
     "missing-implicit-checks": "The project has no implicit check functions (CheckBounds, CheckDivReal, CheckRange…, CheckPointer). They are added manually; without them the runtime does NOT intercept array-bounds overruns, division by zero and the like. Instead of graceful handling you get an exception or memory corruption. Not applied to CODESYS 4 1.x: such functions cannot be added there (the IDE has no command for it, and the compiler ignores a POU with that name).",
     "timer-zero-pt": "PT is set to zero (T#0S), so the timer fires in the same scan, effectively no delay. Usually a forgotten or wrong time setpoint.",
-    "case-without-else": "CASE without an ELSE branch: if the selector takes a value not among the labels, nothing runs: a silent skip (a common state-machine bug).",
+    "case-without-else": "CASE without an ELSE branch: if the selector takes a value not among the labels, nothing runs: a silent skip (a common state-machine bug). The rule stays quiet when an unhandled value cannot appear: the selector is a local variable that the POU itself only sets to numbers from the labels (with an initial value from the labels too), or a function block input that every call sets to a number from the labels.",
     "deep-nesting": "Deeply nested IFs are hard to read and easy to get wrong. A sign the block should be simplified (early exits, guards) or part of it extracted into a separate FB/method.",
     "self-assignment": "A line like `x := x;` assigns a variable to itself and does nothing. Usually a typo on the right-hand side (another variable was meant) or a leftover from deleted logic.",
     "empty-branch": "An IF/ELSIF/ELSE branch or a loop body is empty (`THEN END_IF`, `DO END_FOR`): the logic was either never written or cut out during an edit and the construct left behind.",
@@ -1877,6 +1892,7 @@ RULE_HELP = {
     "fb-preset-missing": "A preset, PT on a timer and PV on a counter, can be set in three ways: as a call argument, by assigning the field `t.PT := …`, or as an initial value in the declaration. If it is set nowhere, PT stays at zero and the output appears in the same scan in which the input went up. The code looks right: the call is there, the output is read, the delay is not. It differs from `timer-zero-pt` in that there the zero is written explicitly, while here the preset is simply missing, which is harder to spot by eye.",
     "always-false-condition": "A condition that becomes identically false (or identically true) once same-scan assignments are substituted. The classic shape: one program derives a command from a sensor, another checks the alarm “command present but sensor absent”, and substitution turns it into `NOT X AND X`, i.e. FALSE for any X. The alarm physically cannot fire: it is listed in the log, but there is no protection. The eye does not catch it because the assignment and the check live in different POUs, with the PLC_PRG call order between them. The rule substitutes only what is known for certain within the scan: the assignment must cover every execution path, and the source program must be called earlier. If a variable is assigned in several branches, every value is substituted and the rule fires only when the result is constant for all of them.",
     "signal-without-source": "A boolean state signal (alarm, error, fault) is read in the program's conditions, but no line of code and no module channel ever writes it. It therefore stays at zero forever: the alarm interlock never trips, the lamp on the screen never lights, the log keeps a dead entry. On site this looks like a healthy protection precisely because it never fires. The usual cause: the signal was expected from outside: the wiring was to be delivered by someone else, or the fieldbus polling was never finished, while the condition is already in the code. The rule deliberately looks only at alarm-style names and only at booleans: commands and setpoints are legitimately written from the visualisation, and sensor values come straight from a channel, and a PLCopenXML export shows neither. Anything bound to a channel in the device tree or mentioned in a graphical body is left alone.",
+    "output-never-written": "A variable is bound to a module output (a digital or analogue channel marked as output), its name or comment says it is an alarm, and yet no line of code, no screen and no graphical body ever writes it. So the output stays off forever: the burner, the panel or the control room waits for an alarm signal from the PLC that will never come. It mirrors the rule \"nothing ever raises this alarm\": there an input has no source, here an output has no author. The rule deliberately looks only at outputs with an explicit direction and only at alarm-like ones: ordinary start outputs on panel PLCs are legitimately switched by the screen, and a PLCopenXML export does not show screen bindings. In a .export they are visible and are taken into account.",
     "unsigned-vs-zero": "An unsigned variable (UINT, UDINT, WORD, BYTE and the like) is compared against zero in a way whose answer is known in advance: `x < 0` is never true, `x >= 0` is never false. The compiler does not complain, the branch compiles and never runs. Usually this is not a style issue but the trace of a wrongly chosen type: the guard against a negative value was written deliberately and the type silently cancelled it, and where a clamp to zero was expected, the value wraps around instead (0 − 1 on a UINT gives 65535). The `x >= 0` form is particularly nasty inside an alarm condition: it always holds, so the alarm either stays on permanently or masks the real one.",
     "write-series-outlier": "A block of uniform writes into an exchange buffer (`Real2word(x, ADR(wData[93]))`, `wData[95] := …`) is usually typed by copying the neighbouring block. The rule looks for writes of the same shape that go into a DIFFERENT buffer, with their indices sitting exactly in a hole of the main buffer's numbering: the main buffer's indices stop just before them and resume just after. That is the trace of lines copied without renaming the buffer. The damage is twofold: those cells of the main buffer are never filled (the receiver sees zeros), and in the other buffer the writes overwrite values that someone else puts there. Neither the compiler nor bounds checking complains: both arrays are declared and the indices are legal.",
     "array-write-overlap": "A shared exchange array (HMI registers, Modbus, SCADA) is filled by several POUs, each with its own part. The rule collects the cells every POU writes by literal index and looks for overlaps between different POUs. The width of pointer writes is taken into account: if a function receives `ADR(A[k])` in series with a step of 2, it writes two words and `A[k+1]` is taken too. Direct writes `A[k] :=` from two POUs are not a finding on their own (that is often deliberate: initialisation versus operation, different modes), so a pointer write must be part of the overlap. The consequence: whichever runs later in the scan wins, the other POU's value never reaches the receiver, and the screen shows garbage instead of outputs or run times.",
@@ -2025,6 +2041,10 @@ RULE_FIX = {
     "signal-without-source": [
         "Проверьте, откуда сигнал должен приходить: если его заводят электрики или опрос по шине — привяжите переменную к каналу, и правило замолчит.",
         "Если источника не будет, уберите условие вместе с переменной: мёртвая блокировка опаснее отсутствующей, потому что на неё рассчитывают.",
+    ],
+    "output-never-written": [
+        "Найдите, где авария формируется (общая авария, защёлка) и присвойте её выходу: `gvl.alarm_out := gvl.AllAlarm;` — одной строкой рядом с самой защёлкой.",
+        "Если выход больше не нужен, снимите привязку канала в дереве устройств: заведённый, но мёртвый выход вводит в заблуждение монтажников и наладчиков.",
     ],
     "unsigned-vs-zero": [
         "Если отрицательное значение возможно — поменяйте тип на знаковый (INT/DINT/REAL): защита начнёт работать так, как задумана.",
@@ -2247,6 +2267,10 @@ RULE_FIX = {
     "signal-without-source": [
         "Check where the signal is supposed to come from: if it is field wiring or fieldbus polling, bind the variable to its channel and the rule goes quiet.",
         "If there will be no source, drop the condition together with the variable: a dead interlock is more dangerous than a missing one, because people rely on it.",
+    ],
+    "output-never-written": [
+        "Find where the alarm is formed (the common alarm, the latch) and assign it to the output: `gvl.alarm_out := gvl.AllAlarm;`, one line next to the latch itself.",
+        "If the output is no longer needed, remove the channel binding in the device tree: a wired but dead output misleads fitters and commissioning engineers.",
     ],
     "unsigned-vs-zero": [
         "If a negative value is possible, switch the type to a signed one (INT, DINT or REAL). The guard will then do what it was meant to do.",
@@ -2471,6 +2495,7 @@ RULE_TITLE = {
     "fb-preset-missing": "У экземпляра нигде не задана уставка",
     "always-false-condition": "Условие не выполнится ни при каких значениях",
     "signal-without-source": "Аварию никто не формирует",
+    "output-never-written": "Аварийный выход никто не включает",
     "unsigned-vs-zero": "Беззнаковое сравнивается с нулём",
     "write-series-outlier": "Запись из серии ушла в чужой буфер",
     "array-write-overlap": "Два POU пишут одни ячейки массива",
@@ -2531,6 +2556,7 @@ RULE_TITLE = {
     "fb-preset-missing": "The instance has no preset anywhere",
     "always-false-condition": "Condition can never be true",
     "signal-without-source": "Nothing ever raises this alarm",
+    "output-never-written": "Nothing ever drives this alarm output",
     "unsigned-vs-zero": "Unsigned compared against zero",
     "write-series-outlier": "One write in a series goes to another buffer",
     "array-write-overlap": "Two POUs write the same array cells",
@@ -2600,6 +2626,7 @@ DETAIL = {
     "fb-preset-missing": "у экземпляра `{timer}` типа {type} уставка не задана ни в вызове, ни присваиванием в поле, ни в объявлении — PT остаётся нулевым, и выход появится в том же скане, что и вход",
     "always-false-condition": "{what} всегда {val}, если подставить значения этого же скана: {steps}",
     "signal-without-source": "`{var}` читается в условиях ({readers}), но ни одна строка кода и ни один канал модуля его не записывают — сигнал навсегда остаётся в нуле, и защита по нему не срабатывает ни разу",
+    "output-never-written": "`{var}` заведён на выход модуля, но ни одна строка программы, ни один экран и ни одно графическое тело его не записывают — выход навсегда выключен, и аварию по нему никто не получит",
     "unsigned-vs-zero": "`{var} : {type}` — тип беззнаковый, поэтому сравнение с нулём всегда {val}, и ветвь не исполняется ни при каких значениях",
     "signal-without-source.confirmed": "`{var}` читается ({readers}), но его не записывает ни одна строка кода, ни один канал модуля и ни один элемент экрана — источника нет вообще, сигнал навсегда остаётся в нуле, и защита по нему не срабатывает ни разу",
     "write-series-outlier": "записи той же формы ({n}) идут в `{buf}[{rng}]`, а вся серия вокруг пишет в `{main}`: у `{main}` номера обрываются на {below} и продолжаются с {above}, дыра ровно здесь. Похоже на строки, скопированные из соседнего блока без замены буфера: в `{main}` эти ячейки не заполняются никогда, а в `{buf}` затираются чужие значения",
@@ -2667,6 +2694,7 @@ DETAIL = {
     "fb-preset-missing": "instance `{timer}` of type {type} has no preset in the call, no field assignment and no initial value, so PT stays at zero and the output appears in the same scan as the input",
     "always-false-condition": "{what} is always {val} once same-scan values are substituted: {steps}",
     "signal-without-source": "`{var}` is read in conditions ({readers}), but no line of code and no module channel ever writes it, so the signal stays at zero forever and the protection never fires",
+    "output-never-written": "`{var}` is bound to a module output, but no line of code, no screen and no graphical body ever writes it: the output stays off forever and nobody receives this alarm",
     "unsigned-vs-zero": "`{var} : {type}` is unsigned, so the comparison against zero is always {val} and the branch never runs",
     "signal-without-source.confirmed": "`{var}` is read ({readers}), but nothing writes it: no line of code, no module channel and no screen element. There is no source at all: the signal stays at zero forever and the protection never fires",
     "write-series-outlier": "{n} writes of the same shape go to `{buf}[{rng}]` while the whole series around them writes to `{main}`: the numbering of `{main}` stops at {below} and resumes at {above}, so the hole is exactly here. It looks like lines copied from the neighbouring block without renaming the buffer: those cells of `{main}` are never filled, and values in `{buf}` get overwritten",
@@ -2694,6 +2722,8 @@ TERM = {
     "cat.fieldbus": "Шина/связь", "cat.other": "Прочее",
     "builtin-codesys": "встроенный CODESYS",
     "scope.project": "проект", "scope.tasks": "задачи", "scope.devices": "устройства",
+    "note.graphic_names_only": "графика (CFC/FBD/LD) перенесена только именами, {n} POU: {names}. Проверки внутри графики не выполнялись; правила «не используется / нет источника» учитывают её имена и по ним не срабатывают",
+    "note.unparsed_names": "имена из неразобранных файлов учтены как использования: правила «не используется / не вызывается / нет источника» по ним не срабатывают",
     "il.while": "WHILE TRUE без EXIT/RETURN",
     "il.repeat": "REPEAT UNTIL FALSE без EXIT/RETURN",
     "eb.if-then-endif": "пустой IF … THEN … END_IF",
@@ -2717,6 +2747,8 @@ TERM = {
     "cat.fieldbus": "Fieldbus/comms", "cat.other": "Other",
     "builtin-codesys": "built-in CODESYS",
     "scope.project": "project", "scope.tasks": "tasks", "scope.devices": "devices",
+    "note.graphic_names_only": "graphics (CFC/FBD/LD) carried over as names only, {n} POU: {names}. No checks were run inside the graphics; the rules \"unused / no source\" take its names into account and do not fire on them",
+    "note.unparsed_names": "names from files that were not parsed count as uses: the rules \"unused / never called / no source\" do not fire on them",
     "il.while": "WHILE TRUE without EXIT/RETURN",
     "il.repeat": "REPEAT UNTIL FALSE without EXIT/RETURN",
     "eb.if-then-endif": "empty IF … THEN … END_IF",

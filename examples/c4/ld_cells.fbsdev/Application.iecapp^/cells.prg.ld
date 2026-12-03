@@ -585,6 +585,33 @@ __BEGIN_IMPLEMENTATION('LD')
         ]
       },
       "Label": "skip"
+    },
+    {
+      "$type": "Network",
+      "Id": "c14",
+      "Sequence": {
+        "$type": "Sequence",
+        "Elements": [
+          {
+            "$type": "Contact",
+            "Operand": {
+              "$type": "Operand",
+              "Expression": "bRun"
+            }
+          },
+          {
+            "$type": "StructuredTextBlock",
+            "Code": "// сумма двух входов\niSum := iA + iB;"
+          },
+          {
+            "$type": "Coil",
+            "Operand": {
+              "$type": "Operand",
+              "Expression": "bOut1"
+            }
+          }
+        ]
+      }
     }
   ]
 }

@@ -327,9 +327,32 @@ class LadderToST:
                 self.emit(line, "RETURN;" if cond == "TRUE" else f"IF {cond} THEN RETURN; END_IF;")
             elif t == "Block":
                 flow = self.block(el, flow, line)
+            elif t == "StructuredTextBlock":
+                self.st_block(el, line)
             else:
                 self.unknown(el)
         return flow
+
+    def st_block(self, el, line):
+        """ST-блок в цепи LD: `{"$type": "StructuredTextBlock", "Code": "…"}` (формат — модель
+        пакета Ladder 0.2.0, код внутри компилятор c4-cli разбирает и ошибки в нём находит).
+        Выполняется ли код только при потоке питания, без ПЛК не проверить, поэтому он
+        проверяется как есть, без условия: так не появятся находки про условное выполнение,
+        которого может не быть. Поток через блок проходит без изменений. Многострочный код
+        встаёт одной строкой на строку элемента: `//` → `(* *)`, чтобы склейка не съела код."""
+        code = el.get("Code")
+        if not isinstance(code, str):
+            self.unknown(el, "ST-блок без кода")
+            return
+        parts = []
+        for ln in code.replace("\r\n", "\n").split("\n"):
+            m = re.match(r"(.*?)//(.*)$", ln)
+            if m and m.group(1).count("'") % 2 == 0:
+                ln = f"{m.group(1)}(* {m.group(2).replace('*)', '* )').strip()} *)"
+            if ln.strip():
+                parts.append(ln.strip())
+        if parts:
+            self.emit(line, " ".join(parts))
 
     def coil(self, el, flow, line):
         target = _expr(el.get("Operand"))

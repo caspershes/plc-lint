@@ -48,7 +48,7 @@ import export_file  # noqa: E402
 import i18n  # noqa: E402
 
 SERVER_NAME = "plc-lint"
-SERVER_VERSION = "1.9.1"
+SERVER_VERSION = "1.10.0"
 MODERN_VERSIONS = ("2026-07-28",)
 LEGACY_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 SUPPORTED_VERSIONS = MODERN_VERSIONS + LEGACY_VERSIONS
@@ -146,7 +146,11 @@ def lint_file(args):
                                 "folder, a .fbsws workspace, or one .xml / .export file")
             raise ToolError(f"{path} holds {len(projects)} CODESYS 4 projects; pass one of them: "
                             + ", ".join(projects[:10]))
-        report = engine.analyze_c4(projects[0], profiles=profiles, lang=lang)
+        try:
+            report = engine.analyze_c4(projects[0], profiles=profiles, lang=lang)
+        except engine.NoProgramError:
+            raise ToolError(f"{projects[0]}: not a single program (POU) was read from the project: "
+                            "there is no score and nothing was checked. Do not report it as clean.")
         out = report_json(report, lang)
         out["file"] = projects[0]
         if report.notes:
@@ -165,6 +169,9 @@ def lint_file(args):
         else:
             report = engine.analyze(data, profiles=profiles, lang=lang)
             report.name = os.path.splitext(os.path.basename(path))[0]
+    except engine.NoProgramError:
+        raise ToolError("the file opened, but not a single program (POU) was read from it: there is "
+                        "no score and nothing was checked. Do not report the project as clean.")
     except engine.NotPlcOpenError as e:
         raise ToolError(f"not a PLCopen XML export: {e}")
     except ET.ParseError as e:

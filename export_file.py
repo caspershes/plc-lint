@@ -57,10 +57,13 @@ _REF_RE = re.compile(r"\b(?:[A-Za-z_]\w*\.)?([A-Za-z_]\w*)\b")
 class Device:
     """Узел дерева устройств: имя, параметры и каналы, заведённые на переменные."""
 
-    def __init__(self, name, params, mapped):
+    def __init__(self, name, params, mapped, bindings=()):
         self.name = name
         self.params = params            # [(ключ, подпись, значение, дефолт, {enum: подпись})]
         self.mapped = mapped            # {'SensorValue3.SensorValue', …}
+        # [(переменная «GVL.x», направление «input»/«output»/«»)] — КАКАЯ переменная заведена
+        # на канал; без этого канал «занят», но чей сигнал он даёт, правила не видят
+        self.bindings = list(bindings)
 
     def used_channels(self):
         """Номера каналов, чьё ЗНАЧЕНИЕ заведено на переменную (грабля 3)."""
@@ -112,8 +115,11 @@ class Code:
     отдельным таким же массивом. Разделы собираем обратно и различаем по содержимому:
     где есть VAR-блок или ключевое слово PROGRAM/FUNCTION_BLOCK — это объявления."""
 
-    def __init__(self, name, guid, parent, sections):
+    def __init__(self, name, guid, parent, sections, graphic=None):
         self.name = name
+        # тело в графике (CFC/FBD/LD в .export лежит элементами, а не текстом): построчно его
+        # не перенести, но имена с подписей элементов известны — None, если тело текстовое
+        self.graphic = graphic
         self.guid = guid
         self.parent = parent
         # Опознаём раздел по тексту БЕЗ комментариев: у CheckBounds в реализации лежит
@@ -129,6 +135,8 @@ class Code:
         self.decl = decl or ""
         self.body = "\n".join(impl)
         self.kind, decl_name, self.return_type, self.sections = parse_declarations(self.decl)
+        # TYPE x : STRUCT … END_STRUCT — члены структуры (имя, тип, init, коммент)
+        self.struct = parse_struct(self.decl) if self.kind == "type" else None
         # имя из объявления точнее имени объекта: у действия это `work_kotel.act`
         self.decl_name = decl_name or name
 
@@ -204,13 +212,16 @@ def _mapped_var(node):
     return ""
 
 
-def _dala(node, path, out, mapped):
+def _dala(node, path, out, mapped, binds=None, ctype=""):
     vn = _named(node, "VisibleName")
     ident = _txt(_named(vn, "Identifier")) if vn is not None else None
     label = _txt(_named(vn, "Default")) if vn is not None else None
     newpath = path + [ident or "?"]
-    if _mapped_var(node) is not None:
+    mv = _mapped_var(node)
+    if mv is not None:
         mapped.add(".".join(newpath))
+        if mv and binds is not None:
+            binds.append((mv, ctype))
 
     holder, val = node, _txt(_named(node, "Value"))
     if val is None:
@@ -224,26 +235,29 @@ def _dala(node, path, out, mapped):
     sub = _named(node, "SubElements")
     lst = _named(sub, "elements") if sub is not None else None
     for ch in (lst if lst is not None else []):
-        _dala(ch, newpath, out, mapped)
+        _dala(ch, newpath, out, mapped, binds, ctype)
 
 
-def _walk_dala(node, out, mapped):
+def _walk_dala(node, out, mapped, binds=None):
+    # направление канала лежит рядом с DalaElement, у параметра: ChannelType Input/Output
+    ct = _named(node, "ChannelType")
+    ctype = {"input": "input", "output": "output"}.get((_txt(ct) or "").lower(), "")
     for child in node:
         if child.get("Name") == "DalaElement":
-            _dala(child, [], out, mapped)
+            _dala(child, [], out, mapped, binds, ctype)
         else:
-            _walk_dala(child, out, mapped)
+            _walk_dala(child, out, mapped, binds)
 
 
 def _device(name, obj):
-    rows, mapped = [], set()
-    _walk_dala(obj, rows, mapped)
+    rows, mapped, binds = [], set(), []
+    _walk_dala(obj, rows, mapped, binds)
     # грабля 1: побеждает ПОСЛЕДНЕЕ вхождение параметра
     last = {}
     for r in rows:
         last[r[0]] = r
     params = [last[k] for k in dict.fromkeys(r[0] for r in rows)]
-    return Device(name, params, mapped)
+    return Device(name, params, mapped, binds)
 
 
 def _visu(name, obj):
@@ -283,18 +297,47 @@ def _conversions(obj):
     return out
 
 
+def _graphic_names(obj):
+    """Тело POU в графике → подписи элементов (переменные, экземпляры, типы блоков, пины).
+    Тело текстовое или его нет — None.
+
+    Графика в .export — элементы со свойствами `Text`, а не строки кода: перевести её в ST
+    нельзя, но без имён правила «не используется / не вызывается / нет источника» считают
+    всё, что вызвано только из графики, мёртвым (на боевом проекте — шесть экземпляров FB
+    в CFC «не используются»)."""
+    impl = next((c for c in obj if c.get("Name") == "Implementation"), None)
+    if impl is None:
+        return None
+    for el in impl.iter():
+        if el.get("Name") in ("TextLines", "TextBlobForSerialisation", "TextDocument"):
+            return None
+    names = []
+    for el in impl.iter("Single"):
+        if el.get("Name") == "Text" and (el.text or "").strip():
+            names.append(el.text.strip())
+    return list(dict.fromkeys(names))
+
+
 def _text_sections(obj):
-    """Разделы текста объекта в порядке документа: тело и объявления."""
+    """Разделы текста объекта в порядке документа: тело и объявления.
+
+    Два вида хранения: построчно (`Array Name="TextLines"`, записи {Id, Tag, Text}) и одним
+    куском (`Single Name="TextBlobForSerialisation"`) — так пишут CODESYS 3.5.10 и среды на нём
+    (Weintek). Без второго вида такой экспорт читался как проект без единого POU."""
     out = []
-    for arr in obj.iter("Array"):
-        if arr.get("Name") != "TextLines":
-            continue
-        lines = []
-        for rec in arr:
-            t = _named(rec, "Text")
-            lines.append(t.text or "" if t is not None else "")
-        if any(l.strip() for l in lines):
-            out.append("\n".join(lines))
+    for el in obj.iter():
+        name = el.get("Name")
+        if el.tag == "Array" and name == "TextLines":
+            lines = []
+            for rec in el:
+                t = _named(rec, "Text")
+                lines.append(t.text or "" if t is not None else "")
+            if any(l.strip() for l in lines):
+                out.append("\n".join(lines))
+        elif el.tag == "Single" and name == "TextBlobForSerialisation":
+            text = (el.text or "").replace("\r\n", "\n").replace("\r", "\n")
+            if text.strip():
+                out.append(text)
     return out
 
 
@@ -331,7 +374,7 @@ def read(src):
             # чтобы ничего не терялось молча; что считать POU, решает to_plcopen()
             sections = _text_sections(el)
             if sections:
-                code.append(Code(meta_name, meta_guid, meta_parent, sections))
+                code.append(Code(meta_name, meta_guid, meta_parent, sections, _graphic_names(el)))
         el.clear()                            # поддерево больше не нужно
     return Export(devices, visus, code, convs)
 
@@ -350,6 +393,8 @@ def looks_like_export(head):
 # собираем из экспорта дерево В ФОРМЕ PLCopenXML и отдаём его обычному analyze(): все
 # правила, все тексты, те же фикстуры — без второй реализации, которая разойдётся с первой.
 NS = "http://www.plcopen.org/xml/tc6_0200"
+GRAPHIC_NAMES_ONLY = "graphic-names-only"   # addData тела: графика .export, только имена
+IO_BINDINGS = "io-bindings"   # addData: привязки каналов .export (переменная, направление)
 
 # Ключевое слово объявления само говорит, что это за объект: GUID-археология не нужна и
 # ломается от версии к версии, а `PROGRAM x` / `VAR_GLOBAL` — часть языка.
@@ -424,6 +469,23 @@ def _one_decl_per_line(text):
     return _DECL_SPLIT.sub(";\n", _VAR_OPEN_INLINE.sub(r"\1\n", text))
 
 
+def _tail_comment(body, pos):
+    """Комментарий объявления после `;` в той же строке: `// …` или `(* … *)`.
+
+    Скобочный комментарий — обычный в CODESYS 3.5 (`H01_Run:BOOL;(*Пуск насоса рецикл*)`); без
+    него у объявления нет смысла, и распознавание узлов по комментарию не видело насоса.
+    Многострочный `(* … *)` берётся целиком, но только если начинается в этой строке."""
+    rest = body[pos:]
+    line = rest.split("\n", 1)[0].strip()
+    if line.startswith("//"):
+        return line[2:].strip()
+    if line.startswith("(*"):
+        end = rest.find("*)")
+        if end >= 0:
+            return " ".join(rest[rest.find("(*") + 2:end].split())
+    return ""
+
+
 def parse_declarations(text):
     """Текст объявлений → (kind, name, return_type, {тег секции: [(имена, адрес, тип, init, коммент)]}).
 
@@ -437,8 +499,7 @@ def parse_declarations(text):
         for d in _DECL_LINE.finditer(body):
             names = [n.strip() for n in d.group(1).split(",")]
             # комментарий этой же строки — он уходит в documentation и виден в отчёте
-            tail = body[d.end():body.find("\n", d.end()) if body.find("\n", d.end()) >= 0 else len(body)]
-            cm = tail.strip()[2:].strip() if tail.strip().startswith("//") else ""
+            cm = _tail_comment(body, d.end())
             for n in names:
                 sections.setdefault(tag, []).append(
                     (n, d.group(2), d.group(3).strip(), (d.group(4) or "").strip(), cm, const))
@@ -455,6 +516,30 @@ def parse_declarations(text):
     if am:
         return am.group(1).lower(), am.group(2), None, sections
     return None, None, None, sections
+
+
+_STRUCT_RE = re.compile(r"^\s*TYPE\s+([A-Za-z_]\w*)\s*(?:EXTENDS\s+[A-Za-z_][\w.]*\s*)?:\s*"
+                        r"STRUCT\b(.*?)\bEND_STRUCT\b", re.I | re.M | re.S)
+
+
+def parse_struct(text):
+    """`TYPE pribor_c : STRUCT … END_STRUCT END_TYPE` → (имя, [(член, тип, init, коммент)]).
+    Не структура (ENUM, псевдоним) — None.
+
+    Зачем: защиту часто заводят на поле структуры (`TT01.b_alarm` — отказ канала), а без
+    типа поле «не объявлено» и проверка не может отличить «сигнала нет» от «сигнал есть, но
+    не читается»."""
+    m = _STRUCT_RE.search(re.sub(r"\(\*.*?\*\)", lambda x: " " * len(x.group(0)), text or "",
+                                 flags=re.S))
+    if not m:
+        return None
+    body = (text or "")[m.start(2):m.end(2)]
+    rows = []
+    for d in _DECL_LINE.finditer(body):
+        cm = _tail_comment(body, d.end())
+        for n in d.group(1).split(","):
+            rows.append((n.strip(), d.group(3).strip(), (d.group(4) or "").strip(), cm))
+    return m.group(1), rows
 
 
 def _iface_el(parent, sections, return_type):
@@ -505,7 +590,8 @@ def to_plcopen(export, name="project"):
     Что НЕ переносится и почему:
       * экраны и шаблоны визуализации — у них есть только объявления интерфейса, тела нет;
         как POU они дали бы ложный «мёртвый код» на каждом экране;
-      * типы (STRUCT/ENUM) — ни одно правило движка не читает dataType;
+      * ENUM и псевдонимы типов — их не читает ни одно правило (структуры переносятся:
+        по ним разрешаются поля, на которые заведены сигналы);
       * конфигурация задач — в экспорте она устроена иначе, чем в PLCopenXML, поэтому
         правила про сторожевой таймер и дубли Modbus-адресов на .export молчат. Это видно
         в отчёте: раздел устройств заполняется из дерева экспорта отдельно.
@@ -517,7 +603,22 @@ def to_plcopen(export, name="project"):
     fh.set("productVersion", "")
     ch = _el(root, "contentHeader", name=name)
     types = _el(root, "types")
-    _el(types, "dataTypes")
+    dts = _el(types, "dataTypes")
+    # структуры — ради полей, на которые заведены сигналы (`TT01.b_alarm`): без типа поле
+    # выглядит необъявленным. ENUM и псевдонимы не переносим — их не читает ни одно правило
+    for c in export.code:
+        if not c.struct:
+            continue
+        dt = _el(dts, "dataType", name=c.struct[0])
+        st = _el(_el(dt, "baseType"), "struct")
+        for mname, mtype, init, cm in c.struct[1]:
+            v = _el(st, "variable", name=mname)
+            _type_el(v, mtype)
+            if init:
+                iv = _el(v, "initialValue")
+                _el(iv, "simpleValue", value=init)
+            if cm:
+                _el(v, "documentation").text = cm
     pous = _el(types, "pous")
 
     by_guid = {c.guid: c for c in export.code if c.guid}
@@ -538,9 +639,19 @@ def to_plcopen(export, name="project"):
             data.set("handleUnknown", "implementation")
             _el(data, "CheckFunction").text = _CHECK_ROLE.get((pname or "").lower(), pname)
         body = _el(pou, "body")
-        st = _el(body, "ST")
-        xh = ET.SubElement(st, "{http://www.w3.org/1999/xhtml}xhtml")
-        xh.text = c.body
+        if c.graphic is not None and not c.body.strip():
+            # графика: CFC без localId и соединений — только имена. Движок видит язык (CFC,
+            # «покрыто частично») и имена для правил «встречается ли», а граф-проверки CFC
+            # без узлов молчат: связей мы не знаем и не выдумываем
+            cfc = _el(_el(_el(body, "addData"), "data", name=GRAPHIC_NAMES_ONLY), "CFC")
+            body[-1][-1].set("handleUnknown", "implementation")
+            for t in c.graphic:
+                _el(_el(cfc, "inVariable"), "expression").text = t
+            _el(body, "ST")
+        else:
+            st = _el(body, "ST")
+            xh = ET.SubElement(st, "{http://www.w3.org/1999/xhtml}xhtml")
+            xh.text = c.body
         for kid in children.get(c.guid, []):
             tag = "action" if kid.kind == "action" else "method"
             sub = _el(pou, tag, name=(kid.decl_name or kid.name).split(".")[-1])
@@ -574,4 +685,17 @@ def to_plcopen(export, name="project"):
                         _el(iv, "simpleValue", value=init)
                     if cm:
                         _el(v, "documentation").text = cm
+    # Привязки каналов к переменным — в addData проекта, а НЕ в configurations: дерево
+    # устройств PLCopen питает правила про модули, задачи и Modbus, а здесь нужен только факт
+    # «переменная X заведена на вход/выход». Текст `Application.GVL.x` тот же, что в PLCopen
+    # от CODESYS, поэтому его видят и общие поиски привязок (engine._APPVAR_RE).
+    binds = [(d.name, var, dr) for d in export.devices for var, dr in d.bindings]
+    if binds:
+        ad = root.find(f"{{{NS}}}addData")
+        if ad is None:
+            ad = _el(root, "addData")
+        data = _el(ad, "data", name=IO_BINDINGS)
+        data.set("handleUnknown", "discard")
+        for dev, var, dr in binds:
+            _el(data, "binding", device=dev, variable=var, direction=dr)
     return root

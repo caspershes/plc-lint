@@ -1,6 +1,6 @@
 # PLC Lint rule reference
 
-**58 checks.** Each entry says what it reads and how to fix it, and links to its page with a bad and a fixed code example. All pages: [plc-linter.com/rules](https://plc-linter.com/rules). Run the checks on your own export at [plc-linter.com](https://plc-linter.com), or on the [example project](examples/).
+**59 checks.** Each entry says what it reads and how to fix it, and links to its page with a bad and a fixed code example. All pages: [plc-linter.com/rules](https://plc-linter.com/rules). Run the checks on your own export at [plc-linter.com](https://plc-linter.com), or on the [example project](examples/).
 
 Severity: 🔴 high · 🟠 medium · ⚪ low.
 
@@ -243,7 +243,7 @@ Severity: 🔴 high · 🟠 medium · ⚪ low.
 - Replace the ELSIF chain with an array of curve points and interpolation.
 
 
-## 🟠 Medium (22)
+## 🟠 Medium (23)
 
 ### `array-write-overlap` · Two POUs write the same array cells
 **Reads:** A shared exchange array (HMI registers, Modbus, SCADA) is filled by several POUs, each with its own part. The rule collects the cells every POU writes by literal index and looks for overlaps between different POUs. The width of pointer writes is taken into account: if a function receives `ADR(A[k])` in series with a step of 2, it writes two words and `A[k+1]` is taken too. Direct writes `A[k] :=` from two POUs are not a finding on their own (that is often deliberate: initialisation versus operation, different modes), so a pointer write must be part of the overlap. The consequence: whichever runs later in the scan wins, the other POU's value never reaches the receiver, and the screen shows garbage instead of outputs or run times.
@@ -264,7 +264,7 @@ Severity: 🔴 high · 🟠 medium · ⚪ low.
 - Check the HMI or master register map: the last register it accesses must lie inside the array.
 
 ### `case-without-else` · CASE without an ELSE branch (no default)
-**Reads:** CASE without an ELSE branch: if the selector takes a value not among the labels, nothing runs: a silent skip (a common state-machine bug).
+**Reads:** CASE without an ELSE branch: if the selector takes a value not among the labels, nothing runs: a silent skip (a common state-machine bug). The rule stays quiet when an unhandled value cannot appear: the selector is a local variable that the POU itself only sets to numbers from the labels (with an initial value from the labels too), or a function block input that every call sets to a number from the labels.
 
 **Example and details:** https://plc-linter.com/rules/case-without-else
 
@@ -334,6 +334,15 @@ Severity: 🔴 high · 🟠 medium · ⚪ low.
 **Fix:**
 - Add the object: in CODESYS right-click Application → `Add Object → POUs for Implicit Checks`, tick the ones you need (Bounds, Division, Range, Pointer).
 - Make sure the implementation is not empty: the default stubs protect, an empty body does not.
+
+### `output-never-written` · Nothing ever drives this alarm output
+**Reads:** A variable is bound to a module output (a digital or analogue channel marked as output), its name or comment says it is an alarm, and yet no line of code, no screen and no graphical body ever writes it. So the output stays off forever: the burner, the panel or the control room waits for an alarm signal from the PLC that will never come. It mirrors the rule "nothing ever raises this alarm": there an input has no source, here an output has no author. The rule deliberately looks only at outputs with an explicit direction and only at alarm-like ones: ordinary start outputs on panel PLCs are legitimately switched by the screen, and a PLCopenXML export does not show screen bindings. In a .export they are visible and are taken into account.
+
+**Example and details:** https://plc-linter.com/rules/output-never-written
+
+**Fix:**
+- Find where the alarm is formed (the common alarm, the latch) and assign it to the output: `gvl.alarm_out := gvl.AllAlarm;`, one line next to the latch itself.
+- If the output is no longer needed, remove the channel binding in the device tree: a wired but dead output misleads fitters and commissioning engineers.
 
 ### `output-stuck-outside-modes` · Output freezes when no mode branch applies
 **Reads:** Unit control is often written as a chain of modes: `IF sensor_ok AND AUTO THEN … ELSIF MANUAL THEN … END_IF`. A discrete output (open/close, start) is switched on and off inside every branch. If there is no fallback branch and nothing outside the chain touches the output, then in any state not covered by a branch (sensor fault, selector at OFF, lost link) the output keeps last scan's value. If an open command was active at that moment, the relay stays energised until the limit switch, and the software position estimate stops updating. The rule leaves set/reset latches alone (a branch that only sets or only clears the output is meant to hold state) as well as chains whose conditions cover every combination.
