@@ -1,11 +1,11 @@
 # PLC Lint rule reference
 
-**59 checks.** Each entry says what it reads and how to fix it, and links to its page with a bad and a fixed code example. All pages: [plc-linter.com/rules](https://plc-linter.com/rules). Run the checks on your own export at [plc-linter.com](https://plc-linter.com), or on the [example project](examples/).
+**60 checks.** Each entry says what it reads and how to fix it, and links to its page with a bad and a fixed code example. All pages: [plc-linter.com/rules](https://plc-linter.com/rules). Run the checks on your own export at [plc-linter.com](https://plc-linter.com), or on the [example project](examples/).
 
 Severity: 🔴 high · 🟠 medium · ⚪ low.
 
 
-## 🔴 High (26)
+## 🔴 High (27)
 
 ### `always-false-condition` · Condition can never be true
 **Reads:** A condition that becomes identically false (or identically true) once same-scan assignments are substituted. The classic shape: one program derives a command from a sensor, another checks the alarm “command present but sensor absent”, and substitution turns it into `NOT X AND X`, i.e. FALSE for any X. The alarm physically cannot fire: it is listed in the log, but there is no protection. The eye does not catch it because the assignment and the check live in different POUs, with the PLC_PRG call order between them. The rule substitutes only what is known for certain within the scan: the assignment must cover every execution path, and the source program must be called earlier. If a variable is assigned in several branches, every value is substituted and the rule fires only when the result is constant for all of them.
@@ -151,6 +151,15 @@ Severity: 🔴 high · 🟠 medium · ⚪ low.
 **Fix:**
 - Clear the "exclude from polling" flag if the cabinet is assembled and the module is in place.
 - If the module is physically absent, delete it from the device tree together with its bindings: a described but disabled module leaves variables in the program that nobody refreshes.
+
+### `overwritten-later` · A stop set in one program is undone by another
+**Reads:** Program P1 writes a flag (most often it drops a start or permit: `run := FALSE` on maintenance or an alarm), and program P2, called later in the same cycle, writes the same flag unconditionally or in every IF/ELSE branch, with nothing reading it in between. Only the second write reaches the outputs and the next cycle, so the stop from P1 has no effect. Each program is correct on its own; the fault is in the call order, so neither the compiler nor line-by-line checks see it. The order comes from the task configuration and from program calls; different tasks are not compared. Not a finding: when everything P2 takes the new value from is cleared in the same P1 branch (an alarm drops both the local and the remote start), or when the same write under the same condition is repeated later. Only BOOL flags are checked. Severity is high when the condition or the flag name is about an alarm or a stop, otherwise medium. A mode flag that the later program simply copies from an external command (a panel word or a Modbus register the code never writes) is not reported: the panel itself clears such a flag. Overwriting an alarm or a stop is always reported.
+
+**Example and details:** https://plc-linter.com/rules/overwritten-later
+
+**Fix:**
+- Decide which write is the master one and make it the last in the cycle: move the stop (`IF remont THEN run := FALSE; END_IF`) to the end of the program that writes the flag later, or repeat it there.
+- Or write the flag in one place: let P2 compute the result taking the P1 condition into account (`run := RunRemote AND NOT remont;`), and let P1 only set the condition.
 
 ### `param-channel-mismatch` · Channel parameter fed from another channel
 **Reads:** In a function block call the parameter name refers to one channel while the value comes from another: `bPump2_Fault := gvl.alarm_nasos_CO1`. The rule fires only when channel numbering is proven within the same call, that is, consistent pairs exist for at least two channels. The consequence is quiet and dangerous: a faulty pump is treated as healthy and picked for duty, the interlock never fires, and the log looks perfectly normal.

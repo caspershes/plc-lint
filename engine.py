@@ -360,6 +360,9 @@ def globals_of(root):
 
 
 def strip_comments(s: str) -> str:
+    """Удаляет комментарии ВМЕСТЕ с переводами строк внутри них. Только для правил без
+    номера строки (поиск имён, счёт строк): после многострочного `(* … *)` нумерация
+    съезжает вверх — построчным правилам нужен blank_comments."""
     s = re.sub(r'\(\*.*?\*\)', '', s, flags=re.S)
     s = re.sub(r'//[^\n]*', '', s)
     return s
@@ -499,13 +502,29 @@ def ident_called(name, text):
 
 
 # ---------- эвристики (из review.py) ----------
-def find_undeclared(pous, decl):
+def find_undeclared(pous, decl, lists=None):
+    """Опечатка за префиксом списка глобалов: `<список>.<имя>`, которого в списке нет.
+    → {`список.имя`: {POU}}.
+
+    lists — {список (lower): {его переменные}}; None — только `gvl.` (CODESYS 4: остальные
+    пространства имён проверяет undeclared-variable со строкой). `gvl.` как и раньше
+    сверяется со ВСЕМИ глобалами проекта: в старых выгрузках списка с именем GVL нет.
+    Префикс, совпавший с локальной переменной или POU, — не список (поле структуры)."""
+    lists = {k: v for k, v in (lists or {}).items() if k}
+    prefixes = set(lists) | {"gvl"}
+    rx = re.compile(r"(?<![\w.])(" + "|".join(re.escape(p) for p in sorted(prefixes))
+                    + r")\.([A-Za-z_]\w*)", re.I)
+    pou_lower = {n.lower() for n in pous}
     res = {}
     for name, d in pous.items():
-        for m in re.finditer(r'\bgvl\.([A-Za-z_]\w*)', strip_comments(d.get("fulltext", d["body"])), re.I):
-            b = m.group(1).lower()
-            if b not in decl:
-                res.setdefault(b, set()).add(name)
+        own = {(v.get("name") or "").lower() for v, _kw in iter_vars(d["iface"])}
+        for m in rx.finditer(st_mask(d.get("fulltext", d["body"]))):
+            pre, b = m.group(1).lower(), m.group(2).lower()
+            if pre in own or (pre != "gvl" and pre in pou_lower):
+                continue
+            known = decl if pre == "gvl" else lists[pre]
+            if b not in known:
+                res.setdefault(f"{pre}.{b}", set()).add(name)
     return res
 
 
@@ -515,7 +534,7 @@ def heur_unreachable_if(pous):
     дополнение (мёртвая зона), не флагуем. Иначе ловили бы гистерезис как баг (ложный HIGH)."""
     hits = []
     for name, d in pous.items():
-        lines = strip_comments(d["body"]).splitlines()
+        lines = blank_comments(d["body"]).splitlines()
         conds = []
         for i, ln in enumerate(lines, 1):
             m = re.search(r'\b(IF|ELSIF)\b(.+?)\bTHEN\b', ln, re.I)
@@ -799,7 +818,7 @@ def heur_magic(pous):
     одну константу показываем раз, со списком POU."""
     agg = {}  # value -> {pous:set, first:(pou,line,code), total:int}
     for name, d in pous.items():
-        for i, ln in enumerate(strip_comments(d["body"]).splitlines(), 1):
+        for i, ln in enumerate(blank_comments(d["body"]).splitlines(), 1):
             scan = _FORBOUND_RE.sub("", _SUBSCRIPT_RE.sub("[]", ln))  # убрать индексы и границы
             for m in _NUM_RE.finditer(scan):
                 val = m.group(1)
@@ -868,7 +887,9 @@ def _struct_norm(line):
 
 
 def _norm_lines_struct(body):
-    out = []  # (orig_lineno, struct_norm)
+    # strip_comments, а не blank: находка copy-paste без номера строки, а объём «~N стр.»
+    # считается диапазоном номеров — с гашением в него вошли бы строки комментариев
+    out = []  # (lineno без комментариев, struct_norm)
     for i, raw in enumerate(strip_comments(body).splitlines(), 1):
         s = _struct_norm(raw.strip())
         if s.strip():
@@ -1006,7 +1027,7 @@ def heur_param_channel_mismatch(pous):
     """
     hits = []
     for name, d in pous.items():
-        src = strip_comments(d["body"])
+        src = blank_comments(d["body"])
         for fb, args, start, _end in st_calls(src):
             if ":=" not in args and "=>" not in args:
                 continue
@@ -1055,7 +1076,7 @@ def heur_index_mismatch(pous):
     """
     hits = []
     for name, d in pous.items():
-        src = strip_comments(d["body"])
+        src = blank_comments(d["body"])
         groups = {}
         for n, line in enumerate(src.splitlines(), 1):
             s = line.strip()
@@ -1176,7 +1197,7 @@ def heur_self_enable(pous):
 
     hits = []
     for pou, d in pous.items():
-        src = strip_comments(d["body"])
+        src = blank_comments(d["body"])
         inst = {k.lower(): v for k, v in _iface_names(d.get("iface"), "localVars").items()}
         out_src = {}          # переменная-приёмник ← (тип FB, выход, {вход: поданный сигнал})
         for iname, args, _a, _b in st_calls(src):
@@ -2354,6 +2375,170 @@ def heur_unsigned_vs_zero(pous, decl):
     return hits
 
 
+# ---------- путь → объявление → тип ----------
+#
+# Правила, которые смотрели только на простое имя, на реальном коде молчали: глобалы там
+# пишут через список (`GVL.rX`, `Pers.x`, `TargetVars.y`), данные лежат в структурах
+# (`st.f`, `a[i].f`, `gvl.MBData[5].ReadData[6]`). Мутационный замер (tools/mutate.py)
+# показал: REAL в целое через путь — 0 из 138, опечатка за префиксом не `gvl.` — 0 из 24,
+# литеральный индекс в массиве-поле — 0 из 9. Разрешение пути одно на все правила;
+# путь, который не разрешился до конца, — «тип неизвестен», правило молчит.
+_SYM_TIMER_FIELDS = {"ton": {"q": "BOOL", "et": "TIME", "in": "BOOL", "pt": "TIME"},
+                     "tof": {"q": "BOOL", "et": "TIME", "in": "BOOL", "pt": "TIME"},
+                     "tp": {"q": "BOOL", "et": "TIME", "in": "BOOL", "pt": "TIME"},
+                     "r_trig": {"q": "BOOL", "clk": "BOOL"},
+                     "f_trig": {"q": "BOOL", "clk": "BOOL"}}
+_SYM_ELEM = {"BOOL", "SINT", "INT", "DINT", "LINT", "USINT", "UINT", "UDINT", "ULINT", "BYTE",
+             "WORD", "DWORD", "LWORD", "REAL", "LREAL", "TIME", "LTIME", "DATE", "TOD", "DT",
+             "TIME_OF_DAY", "DATE_AND_TIME"}
+_SYM_SEG = re.compile(r"([A-Za-z_]\w*)((?:\[[^\]]*\])*)$")
+
+
+def _sym_child(te):
+    if te is None:
+        return None
+    ch = list(te)
+    return ch[0] if ch else None
+
+
+class Symbols:
+    """Объявления проекта для разрешения пути `a.b[3].c` в POU.
+
+    Описание типа: ('E', 'REAL') | ('A', [(lo, hi) | None…], <baseType>) |
+    ('S', {поле: <type>}) | ('F', тип ФБ) | None — не выводится."""
+
+    def __init__(self, root, pous):
+        self.types = {}
+        for dt in root.iter(q("dataType")):
+            bt = _sym_child(dt.find(q("baseType")))
+            if dt.get("name") and bt is not None:
+                self.types[dt.get("name").lower()] = bt
+        parent = {c: p for p in root.iter() for c in p}
+        self.lists = {}       # список глобалов (lower) → {имя: <type>}
+        self.lnames = {}      # список (lower) → как назван в проекте
+        self.gvars = {}       # глобал без префикса → <type>
+        self.gowner = {}      # глобал без префикса → список (lower), где объявлен первым
+        for gv in root.iter(q("globalVars")):
+            p = parent.get(gv)
+            if p is not None and loc(p) == "interface":
+                continue
+            ln = (gv.get("name") or "").lower()
+            d = self.lists.setdefault(ln, {})
+            self.lnames.setdefault(ln, gv.get("name") or "")
+            for v in gv.findall(q("variable")):
+                if v.get("name"):
+                    d[v.get("name").lower()] = v.find(q("type"))
+                    self.gvars.setdefault(v.get("name").lower(), v.find(q("type")))
+                    self.gowner.setdefault(v.get("name").lower(), ln)
+        self.pvars = {}       # POU → {имя: <type>}
+        for nm, d in pous.items():
+            self.pvars[nm] = {v.get("name").lower(): v.find(q("type"))
+                              for v, _kw in iter_vars(d["iface"]) if v.get("name")}
+        self.pou_lower = {n.lower(): n for n in pous}
+        self.programs = {n.lower() for n, d in pous.items() if d.get("kw") == "PROGRAM"}
+
+    def tdesc(self, c, depth=0):
+        if c is None or depth > 8:
+            return None
+        n = loc(c)
+        if n.upper() in _SYM_ELEM:
+            return ("E", n.upper())
+        if n in ("string", "wstring"):
+            return ("E", "STRING")
+        if n == "array":
+            dims = []
+            for d in c.findall(q("dimension")):
+                try:
+                    dims.append((int(d.get("lower")), int(d.get("upper"))))
+                except (TypeError, ValueError):
+                    dims.append(None)
+            return ("A", dims, _sym_child(c.find(q("baseType"))))
+        if n == "derived":
+            ln = (c.get("name") or "").split(".")[-1].lower()
+            if ln in _SYM_TIMER_FIELDS:
+                return ("F", ln)
+            bt = self.types.get(ln)
+            if bt is not None:
+                if loc(bt) == "struct":
+                    return ("S", {v.get("name").lower(): v.find(q("type"))
+                                  for v in bt.findall(q("variable")) if v.get("name")})
+                if loc(bt) == "enum":
+                    return None
+                return self.tdesc(bt, depth + 1)
+            if ln in self.pou_lower:
+                return ("F", self.pou_lower[ln])
+            return None
+        if n in ("subrangeSigned", "subrangeUnsigned"):
+            return self.tdesc(_sym_child(c.find(q("baseType"))), depth + 1)
+        return None
+
+    def _index(self, cur, idx):
+        for _ in range(idx.count("[")):
+            if cur is None or cur[0] != "A":
+                return None
+            cur = self.tdesc(cur[2])
+        return cur
+
+    def resolve(self, path, pou):
+        """Тип пути в POU (см. описание класса) или None."""
+        segs = [s for s in re.split(r"\.(?![^\[]*\])", re.sub(r"\s+", "", path)) if s]
+        parts = []
+        for s in segs:
+            m = _SYM_SEG.match(s)
+            if not m:
+                return None
+            parts.append((m.group(1).lower(), m.group(2)))
+        if not parts:
+            return None
+        (name, idx), rest = parts[0], parts[1:]
+        own = self.pvars.get(pou, {})
+        if name in own:
+            cur = self.tdesc(_sym_child(own[name]))
+        elif name in self.lists and name and rest and not idx:
+            (n2, idx), rest = rest[0], rest[1:]
+            if n2 not in self.lists[name]:
+                return None
+            cur = self.tdesc(_sym_child(self.lists[name][n2]))
+        elif name == "gvl" and rest and not idx:
+            # `gvl.x`, а списка с именем GVL в выгрузке нет (старые экспорты, фикстуры):
+            # как и раньше — глобал из любого списка
+            (n2, idx), rest = rest[0], rest[1:]
+            if n2 not in self.gvars:
+                return None
+            cur = self.tdesc(_sym_child(self.gvars[n2]))
+        elif name in self.gvars:
+            cur = self.tdesc(_sym_child(self.gvars[name]))
+        elif name in self.programs and rest and not idx:
+            (n2, idx), rest = rest[0], rest[1:]
+            pv = self.pvars.get(self.pou_lower[name], {})
+            if n2 not in pv:
+                return None
+            cur = self.tdesc(_sym_child(pv[n2]))
+        else:
+            return None
+        cur = self._index(cur, idx)
+        for n2, idx2 in rest:
+            if cur is None:
+                return None
+            if cur[0] == "S":
+                cur = self.tdesc(_sym_child(cur[1].get(n2)))
+            elif cur[0] == "F" and cur[1] in _SYM_TIMER_FIELDS:
+                t = _SYM_TIMER_FIELDS[cur[1]].get(n2)
+                cur = ("E", t) if t else None
+            elif cur[0] == "F":
+                pv = self.pvars.get(cur[1], {})
+                cur = self.tdesc(_sym_child(pv[n2])) if n2 in pv else None
+            else:
+                return None
+            cur = self._index(cur, idx2)
+        return cur
+
+    def elem(self, path, pou):
+        """Элементарный тип пути ('REAL', 'INT', 'STRING'…) или None."""
+        t = self.resolve(path, pou)
+        return t[1] if t and t[0] == "E" else None
+
+
 # ---------- правила поиска багов: границы массива / бесконечный цикл / и т.д. ----------
 def _array_bounds(type_el):
     """(lower, upper) для одномерного ARRAY с целыми литеральными границами, иначе None."""
@@ -2395,25 +2580,37 @@ def collect_arrays(pous, root):
     return local, gmap
 
 
-_IDX_RE = re.compile(r'\b(gvl\.)?([A-Za-z_]\w*)\s*\[\s*(\d+)\s*\]', re.I)
+_AB_LIT = re.compile(r"\[\s*(\d+)\s*\]")
+# путь, который кончается прямо перед `[N]`: `a`, `gvl.a`, `st.f`, `gvl.MBData[5].ReadData`
+_AB_PATH = re.compile(r"(?<![\w.#])((?:[A-Za-z_]\w*(?:\s*\[[^\[\]\n]*\])*\s*\.\s*)*"
+                      r"[A-Za-z_]\w*(?:\s*\[[^\[\]\n]*\])*)\s*$")
 
 
-def heur_array_bounds(pous, local_arrays, global_arrays):
-    """Литеральный индекс вне границ объявленного массива — гарантированный выход за границы."""
+def heur_array_bounds(pous, syms):
+    """Литеральный индекс вне границ объявленного массива — гарантированный выход за границы.
+    Массив — любой путь, который разрешился в одномерный ARRAY с числовыми границами:
+    локальный, глобал с префиксом списка или без, поле структуры, элемент массива структур."""
     hits = []
     for name, d in pous.items():
-        larr = local_arrays.get(name, {})
-        for i, ln in enumerate(strip_comments(d["body"]).splitlines(), 1):
-            for m in _IDX_RE.finditer(ln):
-                is_g = bool(m.group(1))
-                var = m.group(2).lower()
-                idx = int(m.group(3))
-                bounds = global_arrays.get(var) if is_g else larr.get(var)
-                if bounds is None:
+        shown = blank_comments(d["body"]).splitlines()
+        for i, ln in enumerate(st_mask(d["body"]).splitlines(), 1):
+            for m in _AB_LIT.finditer(ln):
+                pm = _AB_PATH.search(ln[:m.start()])
+                if not pm:
                     continue
-                lo, hi = bounds
-                if idx < lo or idx > hi:
-                    hits.append((name, i, m.group(2), idx, lo, hi, ln.strip()))
+                path = re.sub(r"\s+", "", pm.group(1))
+                t = syms.resolve(path, name)
+                if not t or t[0] != "A" or len(t[1]) != 1 or t[1][0] is None:
+                    continue
+                lo, hi = t[1][0]
+                idx = int(m.group(1))
+                if lo <= idx <= hi:
+                    continue
+                segs = re.split(r"\.(?![^\[]*\])", path)
+                simple = "[" not in path and (len(segs) == 1 or (
+                    len(segs) == 2 and segs[0].lower() in set(syms.lists) | {"gvl"}))
+                var = segs[-1] if simple else path
+                hits.append((name, i, var, idx, lo, hi, shown[i - 1].strip()))
     return hits
 
 
@@ -2435,7 +2632,7 @@ def heur_for_bounds(pous, local_arrays, global_arrays):
     hits = []
     for name, d in pous.items():
         larr = local_arrays.get(name, {})
-        lines = strip_comments(d["body"]).splitlines()
+        lines = blank_comments(d["body"]).splitlines()
         for i, ln in enumerate(lines):
             m = _FOR_RE.search(ln)
             if not m:
@@ -2553,8 +2750,9 @@ def heur_foreign_syntax(pous):
 # а во фрагменте от помощника-нейросети он частый. Проверяются только выражения, где тип
 # каждого операнда известен; вызов функции, поле структуры, имя из пространства имён —
 # тип неизвестен, и выражение пропускается целиком.
-_TM_ASSIGN = re.compile(r"^\s*([A-Za-z_]\w*)(\s*\[[^\]]*\])?\s*:=\s*(.+?)\s*;\s*$")
-_TM_TOKEN = re.compile(r"'[^']*'|\"[^\"]*\"|[A-Za-z_]\w*(?:\s*\[[^\]]*\])?(?:\s*\.\s*\w+)*\s*\(?"
+_TM_ASSIGN = re.compile(r"^\s*([A-Za-z_]\w*(?:\s*\[[^\]]*\])?(?:\s*\.\s*[A-Za-z_]\w*(?:\s*\[[^\]]*\])?)*)"
+                        r"\s*:=\s*(.+?)\s*;\s*$")
+_TM_TOKEN = re.compile(r"'[^']*'|\"[^\"]*\"|[A-Za-z_]\w*(?:\s*\[[^\]]*\])?(?:\s*\.\s*\w+(?:\s*\[[^\]]*\])?)*\s*\(?"
                        r"|\d+\.\d*(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+|\d+|[-+*/()]|\S+")
 _TM_INT = {"SINT", "INT", "DINT", "LINT", "USINT", "UINT", "UDINT", "ULINT", "BYTE", "WORD",
            "DWORD", "LWORD"}
@@ -2569,9 +2767,10 @@ def _tm_base(t):
     return "STRING" if re.match(r"W?STRING\b", t) else t
 
 
-def _tm_types(expr, types):
+def _tm_types(expr, types, syms=None, pou=None):
     """[(текст операнда, базовый тип или None)] либо None, если выражение не из простых
-    операндов и + - * / ( )."""
+    операндов и + - * / ( ). Путь (`GVL.rX`, `st.f`, `a[i].f`) — тип через syms; путь,
+    который не разрешился в элементарный тип, — None, как и раньше."""
     out = []
     for tok in _TM_TOKEN.findall(expr):
         t = tok.strip()
@@ -2583,8 +2782,13 @@ def _tm_types(expr, types):
             out.append((t, "REAL"))
         elif t.isdigit():
             out.append((t, "INT"))
-        elif t.endswith("(") or "." in t or "#" in t or t.upper() in _TM_WORDS:
-            return None                      # вызов, поле, типизированный литерал, логика
+        elif t.endswith("(") or "#" in t or t.upper() in _TM_WORDS:
+            return None                      # вызов, типизированный литерал, логика
+        elif "." in t:
+            et = syms.elem(t, pou) if syms is not None else None
+            if et is None:
+                return None                  # поле/путь с неизвестным типом, бит `x.0`
+            out.append((t, _tm_base(et)))
         elif re.fullmatch(r"[A-Za-z_]\w*(?:\s*\[[^\]]*\])?", t):
             name = t.split("[")[0].strip().lower()
             out.append((t, _tm_base(types.get(name))))
@@ -2593,7 +2797,7 @@ def _tm_types(expr, types):
     return out
 
 
-def heur_type_mismatch(pous, decl):
+def heur_type_mismatch(pous, decl, syms=None):
     """→ [(pou, строка, вид: pow/bool/string/real, аргументы текста, код)]."""
     gtypes = {k.lower(): v for k, v in decl.items()}
     pou_names = {n.lower() for n in pous}
@@ -2615,12 +2819,16 @@ def heur_type_mismatch(pous, decl):
             m = _TM_ASSIGN.match(ln)
             if not m:
                 continue
-            ops = _tm_types(m.group(3), types)
+            ops = _tm_types(m.group(2), types, syms, name)
             if not ops or any(t is None for _o, t in ops):
                 continue
-            arith = re.search(r"[-+*/]", re.sub(r"'[^']*'|\"[^\"]*\"", "", m.group(3)))
+            arith = re.search(r"[-+*/]", re.sub(r"'[^']*'|\"[^\"]*\"", "", m.group(2)))
             kinds = {t for _o, t in ops}
-            target = _tm_base(types.get(m.group(1).lower()))
+            tgt = re.sub(r"\s+", "", m.group(1))
+            if "." in tgt:
+                target = _tm_base(syms.elem(tgt, name)) if syms is not None else None
+            else:
+                target = _tm_base(types.get(tgt.split("[")[0].lower()))
             if arith and "BOOL" in kinds:
                 b = next(o for o, t in ops if t == "BOOL")
                 hits.append((name, i, "bool", {"op": b}, orig[i - 1].strip()))
@@ -2634,7 +2842,7 @@ def heur_infinite_loop(pous):
     """WHILE TRUE / REPEAT…UNTIL FALSE без EXIT/RETURN — блокировка скана (watchdog)."""
     hits = []
     for name, d in pous.items():
-        lines = strip_comments(d["body"]).splitlines()
+        lines = blank_comments(d["body"]).splitlines()
         n = len(lines)
         for i, ln in enumerate(lines):
             mw = re.search(r'\bWHILE\b(.+?)\bDO\b', ln, re.I)
@@ -2674,19 +2882,22 @@ def heur_self_assign(pous):
     """x := x; — присваивание переменной самой себе (опечатка/потерянная логика)."""
     hits = []
     for name, d in pous.items():
-        for i, ln in enumerate(strip_comments(d["body"]).splitlines(), 1):
+        for i, ln in enumerate(blank_comments(d["body"]).splitlines(), 1):
             m = _SELF_RE.match(ln)
             if m and m.group(1).lower() == m.group(2).lower():
                 hits.append((name, i, ln.strip()))
     return hits
 
 
+# Между словами — только пробелы и пустые операторы `;`: ветку совсем без оператора CODESYS
+# не компилирует («требуется не менее одного оператора»), поэтому в рабочем проекте пустая
+# ветка выглядит как `IF … THEN ; END_IF` (мутационный замер: 0 из 201 до этой правки).
 _EMPTY_PATTERNS = [
-    (r'\bTHEN\b\s*\bEND_IF\b', "eb.if-then-endif"),
-    (r'\bTHEN\b\s*\bELSIF\b', "eb.then-elsif"),
-    (r'\bTHEN\b\s*\bELSE\b', "eb.then-else"),
-    (r'\bDO\b\s*\bEND_WHILE\b', "eb.while-body"),
-    (r'\bDO\b\s*\bEND_FOR\b', "eb.for-body"),
+    (r'\bTHEN\b[\s;]*\bEND_IF\b', "eb.if-then-endif"),
+    (r'\bTHEN\b[\s;]*\bELSIF\b', "eb.then-elsif"),
+    (r'\bTHEN\b[\s;]*\bELSE\b', "eb.then-else"),
+    (r'\bDO\b[\s;]*\bEND_WHILE\b', "eb.while-body"),
+    (r'\bDO\b[\s;]*\bEND_FOR\b', "eb.for-body"),
 ]
 
 
@@ -2694,7 +2905,7 @@ def heur_empty_branch(pous):
     """Пустые ветви IF/циклов — забытая или удалённая логика."""
     hits = []
     for name, d in pous.items():
-        body = strip_comments(d["body"])
+        body = blank_comments(d["body"])
         for pat, desc in _EMPTY_PATTERNS:
             for m in re.finditer(pat, body, re.I | re.S):
                 line = body[:m.start()].count("\n") + 1
@@ -2726,7 +2937,7 @@ _DIV0_RE = re.compile(r'(?:/|\bMOD\b)\s*0+(?:\.0+)?(?![.\deE])', re.I)
 def heur_div_zero(pous):
     hits = []
     for name, d in pous.items():
-        for i, ln in enumerate(strip_comments(d["body"]).splitlines(), 1):
+        for i, ln in enumerate(blank_comments(d["body"]).splitlines(), 1):
             if _DIV0_RE.search(ln):
                 hits.append((name, i, ln.strip()))
     return hits
@@ -2747,7 +2958,7 @@ def heur_case_without_else(pous, root=None, screen_writes=()):
     состояний при метках 0 и 1): см. `_case_selector_literals`."""
     hits = []
     for name, d in pous.items():
-        lines = strip_comments(d["body"]).splitlines()
+        lines = blank_comments(d["body"]).splitlines()
         # стек открытых блоков: ELSE принадлежит ближайшему открытому IF или CASE, так что
         # ELSE вложенного IF внутри ветки CASE больше не считается веткой CASE
         stack = []  # [kind, start_line_index, has_else]
@@ -2952,7 +3163,7 @@ def heur_deep_nesting(pous, threshold=NESTING_MAX):
     for name, d in pous.items():
         depth = mx = 0
         flag_line = None
-        for i, ln in enumerate(strip_comments(d["body"]).splitlines(), 1):
+        for i, ln in enumerate(blank_comments(d["body"]).splitlines(), 1):
             for tok in re.findall(r'\bIF\b|\bEND_IF\b', ln, re.I):
                 if tok.upper() == "IF":
                     depth += 1
@@ -2973,7 +3184,7 @@ _ZERO_PT_RE = re.compile(r'\bPT\s*:=\s*T(?:IME)?#0+(?:\.0+)?(?![.\d])(?:MS|S|M|H
 def heur_timer_zero_pt(pous):
     hits = []
     for name, d in pous.items():
-        for i, ln in enumerate(strip_comments(d["body"]).splitlines(), 1):
+        for i, ln in enumerate(blank_comments(d["body"]).splitlines(), 1):
             if _ZERO_PT_RE.search(ln):
                 hits.append((name, i, ln.strip()))
     return hits
@@ -4333,6 +4544,7 @@ RULES = {
     "always-false-condition": ("high", "Условие не выполнится ни при каких значениях"),
     "signal-without-source": ("medium", "Аварию никто не формирует"),
     "output-never-written": ("medium", "Выход на канале никто не пишет"),
+    "overwritten-later": ("high", "Запись флага перезаписана другой программой позже в цикле"),
     "unsigned-vs-zero": ("medium", "Беззнаковое сравнивается с нулём"),
     # из ревью двух реальных проектов: каждое правило выведено из живого дефекта;
     # severity не выше medium, пока нет второго живого примера с другого проекта
@@ -4582,6 +4794,7 @@ def analyze_c4(src, profiles=None, lang="ru") -> Report:
     # появилось бы из файла, который мы не понимаем.
     unparsed = _c4_unparsed_names(proj)
     rep = analyze(ET.tostring(root, encoding="utf-8"), profiles=profiles, lang=lang,
+                  undeclared_lists=False,   # пространства имён проверяет undeclared-variable
                   # «имя()» — dead_pous считает использованием только вызов или тип
                   extra_refs={"text": " ".join(f"{n}();" for n in sorted(unparsed)),
                               "writes": unparsed}
@@ -4665,7 +4878,8 @@ def analyze_c4(src, profiles=None, lang="ru") -> Report:
     return rep
 
 
-def analyze(src, profiles=None, lang="ru", extra_refs=None, allow_empty=False) -> Report:
+def analyze(src, profiles=None, lang="ru", extra_refs=None, allow_empty=False,
+            undeclared_lists=True) -> Report:
     """src: путь (str), bytes или file-like. profiles — набор опциональных стандарт-профилей
     (напр. {'plcopen-naming'}). lang — язык заголовков/деталей находок (ru/en).
 
@@ -4742,6 +4956,7 @@ def analyze(src, profiles=None, lang="ru", extra_refs=None, allow_empty=False) -
         raise NoProgramError("no POU")
     decl = globals_of(root)
     local_arrays, global_arrays = collect_arrays(pous, root)
+    syms = Symbols(root, pous)
 
     # покрытие по языкам: построчно анализируется только ST; графику (LD/FBD/SFC/CFC)
     # покрываем частично (по вхождению имён) и честно помечаем в отчёте.
@@ -4758,7 +4973,7 @@ def analyze(src, profiles=None, lang="ru", extra_refs=None, allow_empty=False) -
 
     findings = []
 
-    for nm, i, var, idx, lo, hi, ln in (heur_array_bounds(pous, local_arrays, global_arrays)
+    for nm, i, var, idx, lo, hi, ln in (heur_array_bounds(pous, syms)
                                         + heur_for_bounds(pous, local_arrays, global_arrays)):
         findings.append(Finding(
             rule="array-bounds", severity=_sev("array-bounds"), title=T("array-bounds"),
@@ -4930,11 +5145,13 @@ def analyze(src, profiles=None, lang="ru", extra_refs=None, allow_empty=False) -
             title=T("buffer-window-overrun"), pou=nm, line=i, code=ln,
             detail=D("buffer-window-overrun", fb=fb, buf=buf, off=off)))
 
-    for base, in_pous in sorted(find_undeclared(pous, decl).items()):
+    for base, in_pous in sorted(find_undeclared(
+            pous, decl, {k: set(v) for k, v in syms.lists.items()} if undeclared_lists else None).items()):
         findings.append(Finding(
             rule="undeclared-global", severity=_sev("undeclared-global"),
             title=T("undeclared-global"), pou=", ".join(sorted(in_pous)),
-            detail=D("undeclared-global", base=base)))
+            detail=D("undeclared-global", base=base, lst=(
+                "GVL" if base.split(".")[0] == "gvl" else syms.lnames.get(base.split(".")[0], "")))))
 
     for nm, l1, l2, v1, t1, t2 in heur_unreachable_if(pous):
         findings.append(Finding(
@@ -4965,10 +5182,19 @@ def analyze(src, profiles=None, lang="ru", extra_refs=None, allow_empty=False) -
             rule="foreign-syntax", severity=_sev("foreign-syntax"), title=T("foreign-syntax"),
             pou=nm, line=i, code=ln, detail=D("foreign-syntax", what=what, fix=fix)))
 
-    for nm, i, kind, args, ln in heur_type_mismatch(pous, decl):
+    for nm, i, kind, args, ln in heur_type_mismatch(pous, decl, syms):
         findings.append(Finding(
             rule="type-mismatch", severity=_sev("type-mismatch"), title=T("type-mismatch"),
             pou=nm, line=i, code=ln, detail=D("type-mismatch." + kind, **args)))
+
+    import overwrite_later
+    for nm, i, var, rhs1, cond1, p2, l2, rhs2, high, ln in \
+            overwrite_later.heur_overwritten_later(root, pous, syms):
+        findings.append(Finding(
+            rule="overwritten-later", severity="high" if high else "medium",
+            title=T("overwritten-later"), pou=nm, line=i, code=ln,
+            detail=D("overwritten-later" if cond1 else "overwritten-later.nocond", var=var,
+                     rhs1=rhs1, cond=cond1[:60], p2=p2, l2=l2, rhs2=rhs2[:60])))
 
     for rule, pattern in (("double-semicolon", r';;'),):
         for nm, i, ln in heur_regex(pous, pattern):
