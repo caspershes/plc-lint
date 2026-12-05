@@ -2,19 +2,19 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.caspershes/plc-lint",
   "title": "PLC Lint",
-  "description": "Static analysis for PLC code: CODESYS 3.5/4, PLCopen XML, Structured Text. Offline, 59 rules.",
+  "description": "Static analysis for PLC code: CODESYS 3.5/4, PLCopen XML, Structured Text. Offline, 60 rules.",
   "repository": {
     "url": "https://github.com/caspershes/plc-lint",
     "source": "github"
   },
   "websiteUrl": "https://plc-linter.com/codesys-4",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/caspershes/plc-lint/releases/download/v1.10/plc-lint-mcp.mcpb",
-      "version": "1.10.0",
-      "fileSha256": "25129effff3207fd075a35162b00ab02791a7eb687e892696ab5bff3ca138491",
+      "identifier": "https://github.com/caspershes/plc-lint/releases/download/v1.11/plc-lint-mcp.mcpb",
+      "version": "1.11.0",
+      "fileSha256": "c1781e92d2e8727449f3a1829d4c93dcfa08ea9ceefc656104a35b550f1a3e32",
       "transport": {
         "type": "stdio"
       }
