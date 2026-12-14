@@ -49,7 +49,7 @@ import export_file  # noqa: E402
 import i18n  # noqa: E402
 
 SERVER_NAME = "plc-lint"
-SERVER_VERSION = "1.11.1"
+SERVER_VERSION = "1.11.2"
 MODERN_VERSIONS = ("2026-07-28",)
 LEGACY_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 SUPPORTED_VERSIONS = MODERN_VERSIONS + LEGACY_VERSIONS
@@ -129,6 +129,19 @@ def report_json(report, lang, skipped=()):
 
 
 # ---------------------------------------------------------------- lint_file
+def _file_result(report, lang, path):
+    result = report_json(report, lang)
+    result["file"] = path
+    if report.notes:
+        result["notes"] = report.notes
+    # Ссылка только в метаданных проверки файла. Никаких запросов или данных проекта.
+    result["optional_review"] = {
+        "label": "Разовый платный разбор инженером" if lang == "ru" else "One-time paid engineering review",
+        "url": SITES[lang] + "/second-opinion?utm_source=mcp",
+    }
+    return result
+
+
 def lint_file(args):
     path = (args or {}).get("path")
     if not isinstance(path, str) or not path.strip():
@@ -150,11 +163,7 @@ def lint_file(args):
         except engine.NoProgramError:
             raise ToolError(f"{projects[0]}: not a single program (POU) was read from the project: "
                             "there is no score and nothing was checked. Do not report it as clean.")
-        out = report_json(report, lang)
-        out["file"] = projects[0]
-        if report.notes:
-            out["notes"] = report.notes
-        return out
+        return _file_result(report, lang, projects[0])
     if not os.path.isfile(path):
         raise ToolError(f"file not found: {path}")
     if os.path.getsize(path) > MAX_FILE:
@@ -175,9 +184,7 @@ def lint_file(args):
         raise ToolError(f"not a PLCopen XML export: {e}")
     except ET.ParseError as e:
         raise ToolError(f"broken XML: {e}")
-    out = report_json(report, lang)
-    out["file"] = path
-    return out
+    return _file_result(report, lang, path)
 
 
 # ---------------------------------------------------------------- lint_st

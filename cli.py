@@ -195,12 +195,14 @@ def render_html(report, filename, lang):
                "Проверено локально: файл не покидал этот компьютер, отчёт собран на нём же.",
                "Оценка", "Ориентир, а не приговор: смотрите находки, а не цифру.",
                f"PLC Lint {VERSION} · локальная версия · правил в наборе: {len(engine.RULES)} · "
-               'подробности о правилах — <a href="https://plc-linter.ru/rules">plc-linter.ru/rules</a>'),
+               'подробности о правилах — <a href="https://plc-linter.ru/rules">plc-linter.ru/rules</a> · '
+               '<a href="https://plc-linter.ru/second-opinion?utm_source=local_report">Разовый разбор инженером</a>'),
         "en": ("PLC Lint report", "Project report",
                "Checked locally: the file never left this computer, and neither did this report.",
                "Score", "A hint, not a verdict: read the findings, not the number.",
                f"PLC Lint {VERSION} · local build · rules: {len(engine.RULES)} · "
-               'rule reference — <a href="https://plc-linter.com/rules">plc-linter.com/rules</a>'),
+               'rule reference — <a href="https://plc-linter.com/rules">plc-linter.com/rules</a> · '
+               '<a href="https://plc-linter.com/second-opinion?utm_source=local_report">One-time engineering review</a>'),
     }[lang if lang in ("ru", "en") else "ru"]
 
     return _HTML.substitute(

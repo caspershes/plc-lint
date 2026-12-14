@@ -137,6 +137,13 @@ STRINGS = {
     # --- index ---
     "index.title": "PLC Lint — проверка экспорта PLCopenXML",
     "index.h1": "Приняли чужой ПЛК-проект? Узнайте, что вам досталось",
+    "buy.after_auth": "После входа или регистрации вы сможете проверить тариф и перейти к оплате. Сейчас списания не будет.",
+    "buy.confirm": "Перейти к оплате {label}",
+    "buy.selected": "Тариф выбран",
+    "buy.formats": "Проверьте .export, .xml или папку .fbsdev на своём компьютере. Для .project сначала сделайте экспорт из CODESYS.",
+    "buy.export": "Как получить XML",
+    "buy.review": "Разовый разбор инженером",
+    "buy.detail": "Перед сдачей проекта получите письменный разбор находок и список приоритетных проверок за 24 часа. Без подписки.",
     "index.lead": ("Загрузите экспорт <strong>PLCopenXML</strong> — за 5 секунд отчёт о том, что "
                    "в коде на самом деле: опечатки в тегах, невызванные таймеры, недостижимые "
                    "ветви погодного графика, потеря дроби, мёртвый код. Свой проект перед сдачей "
@@ -844,6 +851,13 @@ STRINGS = {
     # Английская главная бьёт не в «примите чужой проект» (это ситуация редкая), а в то,
     # что верно для каждого: проект собрался, и это ничего не доказывает.
     "index.h1": "Your PLC project compiles. That doesn't mean it works.",
+    "buy.after_auth": "After signing in or creating an account, you can review your plan before checkout. No charge yet.",
+    "buy.confirm": "Continue to checkout for {label}",
+    "buy.selected": "Selected",
+    "buy.formats": "Check .export, .xml or a .fbsdev folder on your own computer. For a .project file, first export from CODESYS.",
+    "buy.export": "How to export XML",
+    "buy.review": "One-time engineering review",
+    "buy.detail": "Get a written assessment of the findings and a prioritized checklist within 24 hours, before you hand over the project. No subscription required.",
     "index.lead": ("PLC Lint reads a <strong>PLCopenXML</strong> export and finds what the compiler "
                    "accepts without a word: a timer nobody calls, a setpoint truncated before it is "
                    "used, a division by a variable that is zero, a branch that can never run. "
