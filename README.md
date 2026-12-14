@@ -30,6 +30,14 @@ The same run in a terminal, if you prefer the console:
 
 ---
 
+## Community and Engineering
+
+**PLC Lint Community** is the free, MIT-licensed toolkit in this repository. Use all analysis rules locally through the CLI, Windows executable, MCP or GitHub Actions. No subscription is required for these tools.
+
+**[PLC Lint Engineering](https://plc-linter.com/second-opinion)** is a separate paid review by an engineer. Get a written assessment of findings, priorities and questions to resolve before handover. Scope and material transfer are agreed before work. This service does not certify safety or replace commissioning.
+
+The website also offers optional Pro and Team account features. Engineering review is purchased separately.
+
 ## What it catches
 
 Real findings from 8 real boiler-house projects (CODESYS 3.5 SP17, scores 62–86/100):
