@@ -15,7 +15,7 @@ branding:
 
 inputs:
   path:
-    description: 'What to analyze: files, globs, CODESYS 4 project folders (.fbsdev), workspaces (.fbsws) or directories, space-separated. Directories are searched recursively for *.xml, *.export and .fbsdev projects.'
+    description: 'What to analyze: files, globs, CODESYS 4 project folders (.fbsdev or .fbslib), workspaces (.fbsws) or directories, space-separated. Directories are searched recursively for *.xml, *.export and .fbsdev or .fbslib projects.'
     required: false
     default: '.'
   fail-on:

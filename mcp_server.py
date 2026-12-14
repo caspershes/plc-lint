@@ -49,7 +49,7 @@ import export_file  # noqa: E402
 import i18n  # noqa: E402
 
 SERVER_NAME = "plc-lint"
-SERVER_VERSION = "1.11.2"
+SERVER_VERSION = "1.12.0"
 MODERN_VERSIONS = ("2026-07-28",)
 LEGACY_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 SUPPORTED_VERSIONS = MODERN_VERSIONS + LEGACY_VERSIONS
@@ -73,7 +73,7 @@ INSTRUCTIONS = (
     "After writing or changing Structured Text, call lint_st with the code and fix every "
     "high-severity finding before showing the code to the user. For a whole project, call "
     "lint_file with the path to a PLCopen XML export, a CODESYS .export file or a CODESYS 4 "
-    "project folder (.fbsdev). Use "
+    "project folder (.fbsdev or .fbslib). Use "
     "explain_rule when a finding is unclear. The server works offline: code never leaves "
     "the machine. Rules are line-by-line for Structured Text; for LD/FBD/SFC/CFC only "
     "name-usage checks apply, see 'coverage' in the result.")
@@ -146,24 +146,34 @@ def lint_file(args):
     path = (args or {}).get("path")
     if not isinstance(path, str) or not path.strip():
         raise ToolError("argument 'path' is required: a PLCopen XML (.xml) or CODESYS .export "
-                        "file, or a CODESYS 4 project folder (.fbsdev)")
+                        "file, or a CODESYS 4 project folder (.fbsdev or .fbslib)")
     lang, profiles = _lang(args), _profiles(args)
     path = os.path.abspath(os.path.expanduser(path.strip())).rstrip("/\\")
     # проект CODESYS 4: папка .fbsdev, рабочая область .fbsws или каталог с одним проектом
     if c4_project.is_project(path) or c4_project.is_workspace(path) or os.path.isdir(path):
-        projects = c4_project.find_projects(path)
-        if len(projects) != 1:
-            if not projects:
-                raise ToolError(f"{path}: no CODESYS 4 project (.fbsdev) found; pass a .fbsdev "
-                                "folder, a .fbsws workspace, or one .xml / .export file")
+        try:
+            projects = c4_project.find_projects(path)
+        except c4_project.WorkspaceError as exc:
+            raise ToolError(str(exc)) from exc
+        if not projects:
+            raise ToolError(f"{path}: no CODESYS 4 project found; pass a .fbsdev or .fbslib "
+                            "folder, a .fbsws workspace, or one .xml / .export file")
+        if len(projects) > 1 and not c4_project.is_workspace(path):
             raise ToolError(f"{path} holds {len(projects)} CODESYS 4 projects; pass one of them: "
                             + ", ".join(projects[:10]))
-        try:
-            report = engine.analyze_c4(projects[0], profiles=profiles, lang=lang)
-        except engine.NoProgramError:
-            raise ToolError(f"{projects[0]}: not a single program (POU) was read from the project: "
-                            "there is no score and nothing was checked. Do not report it as clean.")
-        return _file_result(report, lang, projects[0])
+        results = []
+        for project in projects:
+            try:
+                report = engine.analyze_c4(project, profiles=profiles, lang=lang)
+            except engine.NoProgramError:
+                raise ToolError(f"{project}: not a single program (POU) was read from the project. "
+                                "Analysis incomplete. Do not report it as clean.")
+            results.append(_file_result(report, lang, project))
+        if len(results) == 1:
+            return results[0]
+        return {"workspace": path, "projects": results,
+                "summary": {k: sum(r["summary"][k] for r in results)
+                            for k in ("high", "medium", "low")}}
     if not os.path.isfile(path):
         raise ToolError(f"file not found: {path}")
     if os.path.getsize(path) > MAX_FILE:
@@ -355,14 +365,14 @@ TOOLS = [
     {"name": "lint_file",
      "title": "Lint a PLC project export",
      "description": "Statically analyze a PLC project: a PLCopen XML file (.xml), a CODESYS "
-                    ".export file, or a CODESYS 4 project read straight from its folder (.fbsdev, "
-                    "or a .fbsws workspace with one project; LD is translated to ST). For a "
+                    ".export file, or a CODESYS 4 device (.fbsdev), source library (.fbslib) "
+                    "or workspace (.fbsws). Multiple members return projects[] plus a total summary. For a "
                     "CODESYS 4 project each finding has 'source', the file inside the project, "
                     "and 'line' is the line in that file. Returns findings as JSON: rule id, severity, "
                     "POU, line, details, fix steps and a link to the rule page. Runs locally.",
      "inputSchema": {"type": "object", "properties": {
          "path": {"type": "string", "description": "Path to the .xml or .export file, or to a "
-                                                   "CODESYS 4 .fbsdev folder / .fbsws workspace."},
+                                                   "CODESYS 4 .fbsdev or .fbslib folder / .fbsws workspace."},
          "lang": _LANG_PROP, "profiles": _PROF_PROP},
          "required": ["path"], "additionalProperties": False},
      "annotations": {"readOnlyHint": True, "openWorldHint": False}},

@@ -1,0 +1,3 @@
+METHOD PUBLIC Stop
+bRunning := FALSE;
+END_METHOD

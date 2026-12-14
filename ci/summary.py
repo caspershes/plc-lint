@@ -67,7 +67,7 @@ def main(argv):
     if not reports:
         # Самая частая причина: path указывает туда, где нет экспортов PLCopenXML
         msg = ("No PLCopenXML exports or CODESYS 4 projects were analyzed. Check the `path` "
-               "input: it should point at your export files, a .fbsdev project folder, a .fbsws "
+               "input: it should point at your export files, a .fbsdev or .fbslib project folder, a .fbsws "
                "workspace or a directory containing them.")
         print(msg)
         if "--no-summary" not in flags:

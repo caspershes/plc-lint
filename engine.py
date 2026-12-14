@@ -4813,6 +4813,11 @@ def analyze_c4(src, profiles=None, lang="ru") -> Report:
     rep.findings = [f for f in rep.findings if f.rule not in (
         "missing-implicit-checks", "implicit-check-disabled", "broken-implicit-check")]
 
+    if proj.is_library:
+        # External callers live in the consuming application.
+        rep.findings = [f for f in rep.findings if f.rule != "dead-pou"]
+        rep.coverage["library"] = True
+
     gvl_unknown = any(u["key"] == "gvl" for u in proj.unsupported)
     if gvl_unknown:
         # глобалы объявлены в файле, который мы не читаем: «нет в GVL» было бы ложью
@@ -4871,6 +4876,10 @@ def analyze_c4(src, profiles=None, lang="ru") -> Report:
             f.file = files[f.pou]
 
     rep.notes = [c4_project.unsupported_text(u, lang) for u in proj.unsupported]
+    if proj.is_library and proj.libraries:
+        rep.notes.append(("Зависимости не анализировались отдельно: " if lang == "ru" else
+                          "Referenced libraries were not analyzed as part of this project: ")
+                         + ", ".join(sorted(proj.libraries)))
     if unparsed:
         rep.notes.append(i18n.term(lang, "note.unparsed_names"))
     rep.coverage["ld_to_st"] = sum(1 for p in proj.pous if p.lang == "ld")

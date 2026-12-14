@@ -110,8 +110,8 @@ STRINGS = {
     # --- chrome / base ---
     "app.tagline": "бесплатный quality-report для экспортов PLCopenXML",
     # --- cli.py: справка ---
-    "cli.desc": "Локальная проверка экспорта PLCopenXML, CODESYS .export или проекта CODESYS 4 (папка .fbsdev). Файл никуда не отправляется — программа не выходит в сеть.",
-    "cli.files": "файлы .xml/.export, папки .fbsdev, рабочие области .fbsws, маски или каталоги",
+    "cli.desc": "Локальная проверка экспорта PLCopenXML, CODESYS .export или проекта CODESYS 4 (папка .fbsdev или .fbslib). Файл никуда не отправляется — программа не выходит в сеть.",
+    "cli.files": "файлы .xml/.export, папки .fbsdev и .fbslib, рабочие области .fbsws, маски или каталоги",
     "cli.lang": "язык отчёта",
     "cli.profile": "дополнительный профиль правил (можно повторять)",
     "cli.html": "сохранить HTML: без значения — рядом с каждым файлом, со значением — по этому пути (один файл). По умолчанию HTML пишется рядом с файлом, а с --json не пишется вовсе",
@@ -140,7 +140,7 @@ STRINGS = {
     "buy.after_auth": "После входа или регистрации вы сможете проверить тариф и перейти к оплате. Сейчас списания не будет.",
     "buy.confirm": "Перейти к оплате {label}",
     "buy.selected": "Тариф выбран",
-    "buy.formats": "Проверьте .export, .xml или папку .fbsdev на своём компьютере. Для .project сначала сделайте экспорт из CODESYS.",
+    "buy.formats": "Проверьте .export, .xml или папку .fbsdev либо .fbslib на своём компьютере. Для .project сначала сделайте экспорт из CODESYS.",
     "buy.export": "Как получить XML",
     "buy.review": "Разовый разбор инженером",
     "buy.detail": "Перед сдачей проекта получите письменный разбор находок и список приоритетных проверок за 24 часа. Без подписки.",
@@ -822,8 +822,8 @@ STRINGS = {
     # --- chrome / base ---
     "app.tagline": "free quality report for PLCopenXML exports",
     # --- cli.py: help ---
-    "cli.desc": "Local check of a PLCopenXML or CODESYS .export file, or a CODESYS 4 project folder (.fbsdev). The file goes nowhere: the program never touches the network.",
-    "cli.files": ".xml/.export files, .fbsdev project folders, .fbsws workspaces, globs or directories",
+    "cli.desc": "Local check of a PLCopenXML or CODESYS .export file, or a CODESYS 4 project folder (.fbsdev or .fbslib). The file goes nowhere: the program never touches the network.",
+    "cli.files": ".xml/.export files, .fbsdev and .fbslib project folders, .fbsws workspaces, globs or directories",
     "cli.lang": "report language",
     "cli.profile": "extra rule profile (repeatable)",
     "cli.html": "save HTML: with no value, next to each input file; with a value, to that path (single file). By default HTML is written next to the file, and with --json not at all",
@@ -854,7 +854,7 @@ STRINGS = {
     "buy.after_auth": "After signing in or creating an account, you can review your plan before checkout. No charge yet.",
     "buy.confirm": "Continue to checkout for {label}",
     "buy.selected": "Selected",
-    "buy.formats": "Check .export, .xml or a .fbsdev folder on your own computer. For a .project file, first export from CODESYS.",
+    "buy.formats": "Check .export, .xml or a .fbsdev or .fbslib folder on your own computer. For a .project file, first export from CODESYS.",
     "buy.export": "How to export XML",
     "buy.review": "One-time engineering review",
     "buy.detail": "Get a written assessment of the findings and a prioritized checklist within 24 hours, before you hand over the project. No subscription required.",
@@ -2449,9 +2449,9 @@ PLAN_FEATURES = {
     ("История проектов и тренд score", "pro"),
     ("Пакетная загрузка (весь проект)", "pro"),
     ("Сравнение версий проекта", "pro"),
-    ("API / CI-интеграция", "pro"),
-    ("Свои профили правил и карта вендоров", "team"),
-    ("Командные места", "team"),
+    ("Локальная проверка в GitHub Actions", "free"),
+    ("Облачный API", "pro"),
+    ("Настройка правил и уровней важности", "team"),
 ],
 "en": [
     ("On-screen analysis and report (all rules)", "free"),
@@ -2461,9 +2461,9 @@ PLAN_FEATURES = {
     ("Project history and score trend", "pro"),
     ("Batch upload (whole project)", "pro"),
     ("Compare two project versions", "pro"),
-    ("API / CI integration", "pro"),
-    ("Custom rule profiles and vendor map", "team"),
-    ("Team seats", "team"),
+    ("Local checks in GitHub Actions", "free"),
+    ("Hosted API", "pro"),
+    ("Custom ruleset and severity overrides", "team"),
 ],
 }
 
@@ -2471,12 +2471,12 @@ PLAN_DESC = {
 "ru": {
     "free": "Проверить экспорт, увидеть все находки, показать на экране.",
     "pro": "Для тех, кто линтит регулярно и работает с NDA-проектами.",
-    "team": "Команда: общие правила, места, интеграция в CI.",
+    "team": "Для тех, кто настраивает правила проверки и уровни важности в своём аккаунте.",
 },
 "en": {
     "free": "Check an export, see all findings, show them on screen.",
     "pro": "For those who lint regularly and work with NDA projects.",
-    "team": "Team: shared rules, seats, CI integration.",
+    "team": "Customize enabled rules and severity levels for your account.",
 },
 }
 

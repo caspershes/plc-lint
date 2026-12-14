@@ -400,7 +400,7 @@ IO_BINDINGS = "io-bindings"   # addData: привязки каналов .export
 # ломается от версии к версии, а `PROGRAM x` / `VAR_GLOBAL` — часть языка.
 _KIND_RE = re.compile(r"^\s*(PROGRAM|FUNCTION_BLOCK|FUNCTION|INTERFACE)\s+([A-Za-z_]\w*)"
                       r"(?:\s*:\s*([^\s;]+))?", re.I | re.M)
-_ACT_RE = re.compile(r"^\s*(ACTION|METHOD)\s+([A-Za-z_][\w.]*)", re.I | re.M)
+_ACT_RE = re.compile(r"^\s*(ACTION|METHOD)\s+(?:(?:PUBLIC|PRIVATE|PROTECTED|INTERNAL|FINAL|ABSTRACT|OVERRIDE)\s+)*([A-Za-z_][\w.]*)", re.I | re.M)
 _VAR_BLOCK = re.compile(r"^[ \t]*VAR(_INPUT|_OUTPUT|_IN_OUT|_TEMP|_GLOBAL|_STAT|_EXTERNAL)?\b"
                         r"([^\n]*)\n(.*?)^[ \t]*END_VAR\b", re.I | re.M | re.S)
 _DECL_LINE = re.compile(r"^\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*"

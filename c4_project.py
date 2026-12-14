@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Чтение проекта CODESYS 4 прямо из папки: `Имя.fbsdev/`, рабочая область `Имя.fbsws`
+"""Чтение проекта CODESYS 4 прямо из папки: `Имя.fbsdev/`, `Имя.fbslib/`, рабочая область `Имя.fbsws`
 или каталог, где они лежат. Без выгрузки PLCopen XML и без самого CODESYS.
 
 Зачем. В CODESYS 4 проект — это папка обычных файлов под git: POU на ST лежит текстом,
@@ -39,6 +39,8 @@ from json.scanner import NUMBER_RE
 import export_file
 
 PROJECT_SUFFIX = ".fbsdev"
+LIBRARY_SUFFIX = ".fbslib"
+PROJECT_SUFFIXES = (PROJECT_SUFFIX, LIBRARY_SUFFIX)
 WORKSPACE_SUFFIX = ".fbsws"
 APP_SUFFIX = ".iecapp^"
 
@@ -624,8 +626,9 @@ class Pou:
 class Project:
     def __init__(self, path):
         self.path = path.rstrip("/\\")
-        self.name = os.path.basename(self.path)[:-len(PROJECT_SUFFIX)] \
-            if self.path.endswith(PROJECT_SUFFIX) else os.path.basename(self.path)
+        self.is_library = self.path.endswith(LIBRARY_SUFFIX)
+        name = os.path.basename(self.path)
+        self.name = os.path.splitext(name)[0] if name.endswith(PROJECT_SUFFIXES) else name
         self.info = {}
         self.device = {}              # {name, type, id, version, children: [...]}
         self.tasks = []               # [{name, calls, priority, type, interval_us, watchdog}]
@@ -717,24 +720,30 @@ def _read_gvl(path):
 
 
 def read(path):
-    """Папка .fbsdev → Project. Неизвестные файлы — в project.unsupported, не исключение."""
+    """Папка .fbsdev или .fbslib → Project. Неизвестные файлы — в project.unsupported, не исключение."""
     proj = Project(os.path.abspath(path))
     root = proj.path
     try:
         proj.info = _load_json(os.path.join(root, "ProjectInfo.json"))
     except (OSError, ValueError):
         proj.info = {}
+    if not isinstance(proj.info, dict):
+        proj.info = {}
     dt = os.path.join(root, "Devices", "DeviceTree.json")
-    if os.path.isfile(dt):
+    if not proj.is_library and os.path.isfile(dt):
         try:
             proj.device = _device_node(_load_json(dt))
         except ValueError as e:
             proj.note(proj.rel(dt), "broken", err=str(e))
 
-    apps = sorted(d for d in os.listdir(root) if d.endswith(APP_SUFFIX)
-                  and os.path.isdir(os.path.join(root, d)))
-    for app in apps:
-        _walk_app(proj, os.path.join(root, app), parent=None)
+    if proj.is_library:
+        # Source libraries store ST directly at the root and in ordinary subfolders.
+        _walk_app(proj, root, parent=None)
+    else:
+        for entry in sorted(os.listdir(root)):
+            folder = os.path.join(root, entry)
+            if entry.endswith(APP_SUFFIX) and os.path.isdir(folder):
+                _walk_app(proj, folder, parent=None)
 
     for p in proj.pous + proj.subs:
         try:
@@ -763,7 +772,7 @@ def _json_object(proj, full, rel):
         return
     if not isinstance(data, dict):
         proj.note(rel, "json")
-    elif "taskGroups" in data:
+    elif "taskGroups" in data and not proj.is_library:
         proj.tasks += _tasks(data)
     elif isinstance(data.get("references"), dict):
         proj.libraries += list(data["references"].keys())
@@ -779,7 +788,12 @@ def _walk_app(proj, folder, parent, itf=None):
         low = entry.lower()
         if low in _SERVICE_DIRS or (entry.startswith(".") and os.path.isdir(full)):
             continue
+        if proj.is_library and folder == proj.path and low == "projectinfo.json":
+            continue
         if os.path.isdir(full):
+            if entry.endswith(PROJECT_SUFFIXES) or os.path.islink(full):
+                proj.note(proj.rel(full), "other")
+                continue
             # папка объекта: `Имя.fb.st^/` — его дочерние объекты
             owner, sub_itf = None, None
             if entry.endswith("^"):
@@ -862,30 +876,45 @@ def _walk_app(proj, folder, parent, itf=None):
 
 def is_project(path):
     p = path.rstrip("/\\")
-    return p.endswith(PROJECT_SUFFIX) and os.path.isdir(p)
+    return p.endswith(PROJECT_SUFFIXES) and os.path.isdir(p)
 
 
 def is_workspace(path):
     return path.endswith(WORKSPACE_SUFFIX) and os.path.isfile(path)
 
 
+class WorkspaceError(ValueError):
+    """The named workspace cannot be checked in full."""
+
+
 def workspace_projects(path):
-    """Проекты из рабочей области `.fbsws` (JSON {"projects": ["Имя.fbsdev/"]})."""
+    """Validate all explicit workspace members before reporting any as checked."""
     base = os.path.dirname(os.path.abspath(path))
     try:
         data = _load_json(path)
-    except (OSError, ValueError):
-        return []
-    out = []
-    for p in data.get("projects") or []:
-        full = os.path.normpath(os.path.join(base, str(p)))
+    except (OSError, ValueError) as exc:
+        raise WorkspaceError(f"{path}: cannot read workspace: {exc}") from exc
+    entries = data.get("projects") if isinstance(data, dict) else None
+    if not isinstance(entries, list) or not entries:
+        raise WorkspaceError(f"{path}: expected a nonempty projects list")
+    projects, missing = {}, []
+    for entry in entries:
+        if not isinstance(entry, str) or not entry.strip():
+            missing.append(repr(entry))
+            continue
+        full = os.path.normpath(os.path.join(base, entry.replace("\\", "/")))
         if is_project(full):
-            out.append(full)
-    return out
+            projects.setdefault(os.path.realpath(full), full)
+        else:
+            missing.append(entry)
+    if missing:
+        raise WorkspaceError(f"{path}: workspace not analyzed, missing or unsupported projects: "
+                             + ", ".join(missing))
+    return list(projects.values())
 
 
 def find_projects(path):
-    """Папка .fbsdev, файл .fbsws или каталог (поиск .fbsdev рекурсивно) → [папки проектов]."""
+    """Папка .fbsdev или .fbslib, файл .fbsws или каталог (поиск проектов рекурсивно) → [папки проектов]."""
     if is_project(path):
         return [path.rstrip("/\\")]
     if is_workspace(path):
@@ -897,7 +926,7 @@ def find_projects(path):
             for d in sorted(dirnames):
                 if d.startswith(".") or d.endswith(".fbsws.user") or d == "node_modules":
                     continue
-                if d.endswith(PROJECT_SUFFIX):
+                if d.endswith(PROJECT_SUFFIXES):
                     out.append(os.path.join(dirpath, d))
                 else:
                     keep.append(d)
@@ -908,7 +937,7 @@ def find_projects(path):
 def inside_project(path):
     """Файл лежит внутри папки проекта CODESYS 4 (XML кэша устройств и т. п.)?"""
     parts = os.path.abspath(path).replace("\\", "/").split("/")
-    return any(p.endswith(PROJECT_SUFFIX) for p in parts[:-1])
+    return any(p.endswith(PROJECT_SUFFIXES) for p in parts[:-1])
 
 
 # ====================== проект → форма PLCopenXML ======================

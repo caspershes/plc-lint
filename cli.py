@@ -278,7 +278,7 @@ def expand(paths):
     """Разворачивает каталоги и маски. cmd.exe не раскрывает *.xml сам — это делает
     программа, иначе пакетный вызов в Windows молча проверяет один файл с именем «*.xml».
 
-    Проект CODESYS 4 — это папка `.fbsdev`, а не файл: она идёт в список целиком. Рабочая
+    Проект CODESYS 4 — это папка `.fbsdev` или `.fbslib`, а не файл: она идёт в список целиком. Рабочая
     область `.fbsws` разворачивается в свои проекты. Внутрь папки проекта поиск *.xml не
     заглядывает: там лежит XML кэша описаний устройств, и он не экспорт PLCopen."""
     out = []
@@ -292,7 +292,11 @@ def expand(paths):
                              if not c4_project.inside_project(f))
             out.extend(sorted(found))
         elif any(ch in p for ch in "*?["):
-            out.extend(sorted(glob.glob(p, recursive=True)))
+            for match in sorted(glob.glob(p, recursive=True)):
+                if c4_project.is_workspace(match):
+                    out.extend(c4_project.workspace_projects(match))
+                else:
+                    out.append(match)
         else:
             out.append(p)
     seen, uniq = set(), []
@@ -369,7 +373,7 @@ def main(argv=None):
     # перезаписывать отчётом нельзя — возвращаем его в список файлов.
     if args.html and args.html is not _HTML_BESIDE and not args.files \
             and os.path.splitext(args.html.rstrip("/\\"))[1].lower() in (
-                ".xml", ".export", ".fbsdev", ".fbsws") \
+                ".xml", ".export", ".fbsdev", ".fbslib", ".fbsws") \
             and os.path.exists(args.html):
         args.files, args.html = [args.html], _HTML_BESIDE
 
@@ -383,7 +387,13 @@ def main(argv=None):
     want_html = not args.no_html and (args.html is not None or not args.json)
     COLOR = not args.no_color and not args.json and _enable_ansi()
 
-    files = expand(args.files)
+    try:
+        files = expand(args.files)
+    except c4_project.WorkspaceError as exc:
+        print(exc, file=sys.stderr)
+        if args.json:
+            print("[]")
+        return EXIT_ERROR
     if not files:
         print("нет файлов для проверки", file=sys.stderr)
         return EXIT_ERROR
@@ -463,7 +473,7 @@ def main(argv=None):
         except (EOFError, KeyboardInterrupt):
             pass
 
-    if failed and not results:
+    if failed and (not results or any(c4_project.is_workspace(p) for p in args.files)):
         return EXIT_ERROR
     if args.fail_on != "none" and worst in SEV_ORDER:
         if SEV_ORDER.index(worst) <= SEV_ORDER.index(args.fail_on):

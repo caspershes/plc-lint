@@ -1,0 +1,9 @@
+FUNCTION_BLOCK FB_Pump
+VAR_INPUT
+    bEnable : BOOL;
+END_VAR
+VAR_OUTPUT
+    bRunning : BOOL;
+END_VAR
+bRunning := bEnable;
+END_FUNCTION_BLOCK

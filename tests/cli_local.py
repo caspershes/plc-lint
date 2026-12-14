@@ -36,6 +36,7 @@ def check(cond, msg):
     print(f"  {'ok  ' if cond else 'FAIL'} {msg}")
     if not cond:
         fail += 1
+    return cond
 
 
 print("1. прогон под запретом сети")
@@ -189,7 +190,8 @@ if check(C4 is not None, "синтетика CODESYS 4 на месте"):
     res = subprocess.run([sys.executable, os.path.join(ROOT, "cli.py"), C4, "--json"],
                          capture_output=True, text=True, timeout=120)
     names = sorted(r["file"] for r in json.loads(res.stdout or "[]"))
-    check(names == ["ld_bugs.fbsdev", "ld_cells.fbsdev", "st_bugs.fbsdev", "st_clean.fbsdev"],
+    check(names == ["MathKit.fbslib", "PumpKit.fbslib", "itp_bugs.fbsdev", "itp_clean.fbsdev",
+                    "ld_bugs.fbsdev", "ld_cells.fbsdev", "st_bugs.fbsdev", "st_clean.fbsdev"],
           f"каталог: проекты .fbsdev найдены, XML внутри них не тронут ({names})")
     res = subprocess.run([sys.executable, os.path.join(ROOT, "cli.py"), os.path.join(C4, "plant.fbsws"),
                           "--json"], capture_output=True, text=True, timeout=120)

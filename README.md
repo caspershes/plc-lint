@@ -83,12 +83,13 @@ duplicate-Modbus-address rules stay silent there, so run the PLCopenXML export t
 need those. How the format is parsed, and the three things that cost time:
 [docs/export-format.md](docs/export-format.md).
 
-## CODESYS 4: check right from the project folder
+## CODESYS 4: device projects and source libraries
 
 CODESYS 4 keeps a project as a folder of text files in git, and it has no static analysis
 of its own yet. PLC Lint reads that folder directly, with no export step:
 
 ```
+python cli.py MathKit.fbslib      # source library
 python cli.py Machine.fbsdev      # one project
 python cli.py Plant.fbsws         # every project of a workspace
 python cli.py .                   # a repository: .fbsdev folders are found recursively
@@ -114,6 +115,8 @@ water and Ladder make-up control. `itp_clean` is the working program (no code fi
 `itp_bugs` is the same program with nine typical mistakes; [`tests/c4_itp.py`](tests/c4_itp.py)
 lists which seven the linter catches and which two (logic errors) no static check can see. More:
 [plc-linter.com/codesys-4](https://plc-linter.com/codesys-4).
+
+Source libraries (.fbslib) are supported, including nested ST functions and methods. Public library POUs are not flagged as dead code. Referenced dependencies are not analyzed automatically. A mixed .fbsws is checked in full, and missing members stop the check. MCP returns projects[] for workspaces with multiple members.
 
 ## Run it on your own machine
 

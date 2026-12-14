@@ -1,0 +1,8 @@
+{
+	"resolutions": {
+		"LibraryProjectRoot": {
+			"$type": "LibraryProjectRoot",
+			"references": {}
+		}
+	}
+}
