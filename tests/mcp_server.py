@@ -224,6 +224,20 @@ check(d and d["summary"] == ref_exp.summary, f"CODESYS .export: {d and d['summar
 check(d and {"channel-sensor-off", "module-disabled"} <= {f["rule"] for f in d["findings"]},
       "у .export работают правила модулей")
 
+def snippet(body):
+    return mcp_server.lint_st({"code": "PROGRAM Main\nVAR x : INT; msg : STRING; END_VAR\n"
+                                      + body + "\nEND_PROGRAM"})
+
+
+for marker in ("// END_VAR", "(* END_PROGRAM *)", "msg := 'END_PROGRAM';",
+               'msg := "END_VAR";', "msg := 'it$'s END_PROGRAM';"):
+    result = snippet("x := 1 / 0;\n" + marker)
+    check(result["pou_count"] == 1 and any(f["rule"] == "div-by-zero" and f["line"] == 1
+                                          for f in result["findings"]), marker)
+clean = mcp_server.lint_st({"code": "x := TRUE;"})
+check(not clean["findings"] and clean["score"] == 100, "пропущенные правила не снижают балл")
+
+
 print("5. lint_st")
 d, same = data(R(by_id, 5))
 rules_bad = {f["rule"] for f in d["findings"]} if d else set()
@@ -355,7 +369,7 @@ check("mcp_server.py" in listed and "tests/mcp_server.py" in listed, "серве
 src = open(os.path.join(ROOT, "mcp_server.py"), encoding="utf-8").read()
 imported = set(re.findall(r"^\s*(?:import|from)\s+([A-Za-z_]\w*)", src, re.M))
 check("c4_project.py" in listed, "читатель CODESYS 4 в белом списке синхронизации")
-check(imported <= {"json", "os", "re", "sys", "xml", "engine", "export_file", "i18n", "c4_project"},
+check(imported <= {"dataclasses", "json", "os", "re", "sys", "xml", "engine", "export_file", "i18n", "c4_project"},
       f"только стандартная библиотека и открытый движок: {sorted(imported)}")
 with tempfile.TemporaryDirectory() as tmp:
     for f in listed:

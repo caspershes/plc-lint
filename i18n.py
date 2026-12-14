@@ -345,7 +345,9 @@ STRINGS = {
                         "регистраций. Ни IP, ни User-Agent, ни строки на отдельного посетителя; "
                         "своих cookie счётчик не ставит. Метка источника живёт в сессионной "
                         "cookie, поэтому связать сегодняшний визит с приходом на прошлой неделе "
-                        "мы не можем — и не пытаемся."),
+                        "мы не можем — и не пытаемся. Отдельно считаем заходы роботов "
+                        "нейросетей (ChatGPT, Claude, Perplexity) — тоже агрегатом: имя робота "
+                        "из нашего списка, страница и число за день."),
     "trust.limits_h": "Чего мы не обещаем",
     "trust.limits_p": ("Это инструмент, а не программа корпоративного соответствия: юридических обязательств по обработке данных мы на себя не берём, и всё описанное выше — про то, как устроен код, а не про подписанные бумаги. Если у вашей службы безопасности есть требования — напишите, обсудим предметно; заранее пообещать не готовы."),
     "trust.contact": "Вопрос про приватность →",
@@ -1040,7 +1042,10 @@ STRINGS = {
                         "source (say “linkedin”), the channel, the campaign, and counts of "
                         "visits, analyses and sign-ups. No IP address, no User-Agent, no row per "
                         "visitor, and the counter sets no cookie of its own. The source label "
-                        "lives in the session cookie, so we cannot tie today's visit to one from last week, and we do not try."),
+                        "lives in the session cookie, so we cannot tie today's visit to one from last week, and we do not try. "
+                        "Visits by AI assistants' robots (ChatGPT, Claude, Perplexity) are counted "
+                        "separately, also as an aggregate: the robot's name from our list, the page "
+                        "and a daily count."),
     "trust.limits_h": "What we do not promise",
     "trust.limits_p": ("This is a tool, not a corporate compliance programme: we take on no legal obligations about data processing, and everything above describes how the code works, not what is written in signed paperwork. If your security team has requirements, write to us and we'll discuss them concretely; we will not promise anything in advance."),
     "trust.contact": "A question about privacy →",

@@ -34,6 +34,7 @@ MCP-сервером CODESYS) сама проверяет код ПЛК, кот�
 Язык находок: аргумент lang у инструмента, иначе переменная окружения PLC_LINT_LANG
 (ru/en), иначе английский.
 """
+from dataclasses import replace
 import json
 import os
 import re
@@ -48,7 +49,7 @@ import export_file  # noqa: E402
 import i18n  # noqa: E402
 
 SERVER_NAME = "plc-lint"
-SERVER_VERSION = "1.11.0"
+SERVER_VERSION = "1.11.1"
 MODERN_VERSIONS = ("2026-07-28",)
 LEGACY_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 SUPPORTED_VERSIONS = MODERN_VERSIONS + LEGACY_VERSIONS
@@ -108,24 +109,22 @@ class ToolError(Exception):
 
 # ---------------------------------------------------------------- отчёт → JSON
 def report_json(report, lang, skipped=()):
-    s = report.summary
-    findings = [f for f in report.findings if f.rule not in skipped]
     if skipped:
-        s = {k: sum(1 for f in findings if f.severity == k) for k in ("high", "medium", "low")}
+        report = replace(report, findings=[f for f in report.findings if f.rule not in skipped])
     # Как в cli.py --json: строк исходника в ответе нет, только место. Модель видит свой
     # код и так, а лишний текст в ответе съедает её контекст.
     return {
         "project": report.name,
         "score": engine.quality_score(report),
         "pou_count": report.pou_count,
-        "summary": s,
+        "summary": report.summary,
         "coverage": report.coverage,
         "findings": [dict({"rule": f.rule, "severity": f.severity, "title": f.title,
                            "pou": f.pou, "line": f.line, "detail": f.detail,
                            "fix": _fix(lang, f.rule), "url": rule_url(f.rule, lang)},
                           # проект CODESYS 4: исходный файл в проекте, line — строка в нём
                           **({"source": f.file} if getattr(f, "file", "") else {}))
-                     for f in findings],
+                     for f in report.findings],
     }
 
 
@@ -189,7 +188,6 @@ _VAR_RE = re.compile(r"\bVAR(?:_INPUT|_OUTPUT|_IN_OUT|_TEMP|_STAT|_EXTERNAL)?\b.
                      re.S | re.I)
 _TYPE_RE = re.compile(r"\bTYPE\b.*?\bEND_TYPE\b", re.S | re.I)
 _END_VAR = re.compile(r"\bEND_VAR\b", re.I)
-_COMMENTS = re.compile(r"\(\*.*?\*\)|//[^\n]*", re.S)
 
 
 _STMT_BETWEEN_VARS = re.compile(r"\bEND_VAR\b((?:(?!\bVAR\w*\b).)*?;(?:(?!\bVAR\w*\b).)*?)\bVAR(?:_\w+)?\b",
@@ -200,7 +198,7 @@ def _var_in_body(code):
     """`VAR … END_VAR` посреди кода (оператор перед ним): так объявляют в C и Python, в ST
     все объявления идут до первого оператора — CODESYS такой POU не компилирует.
     → [(номер строки VAR в фрагменте, строка)]."""
-    text = _COMMENTS.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), code)
+    text = engine.blank_comments(code, strings=True)
     out = []
     for m in _STMT_BETWEEN_VARS.finditer(text):
         if re.search(r":=|\w\s*\(", m.group(1)):
@@ -211,9 +209,12 @@ def _var_in_body(code):
 
 def _split_pou(text, kind):
     """Текст POU от заголовка до END_<kind> → (объявления, тело)."""
-    inner = text[:text.upper().rfind("END_" + kind.upper())]
+    mask = engine.blank_comments(text, strings=True)
+    closing = re.search(r"\bEND_" + re.escape(kind) + r"\b", mask, re.I)
+    end = closing.start() if closing else len(text)
+    inner = text[:end]
     last = None
-    for last in _END_VAR.finditer(inner):
+    for last in _END_VAR.finditer(mask[:end]):
         pass
     if last is not None:
         return inner[:last.end()], inner[last.end():].lstrip("\n")
@@ -228,18 +229,31 @@ def st_to_plcopen(code):
       * голое тело с VAR-блоками или без: оно становится PROGRAM PLC_PRG.
     Сборка идёт через export_file.to_plcopen — тот же путь, что у CODESYS .export, чтобы
     не заводить второй разбор объявлений."""
-    codes, rest = [], code
-    for m in _POU_RE.finditer(code):
-        decl, body = _split_pou(m.group(0), m.group(1))
+    # Ищем границы в маске, а в XML передаём исходный текст с литералами.
+    def extract_blocks(pattern, source):
+        mask = engine.blank_comments(source, strings=True)
+        blocks, parts = [], []
+        pos = 0
+        for match in pattern.finditer(mask):
+            parts.append(source[pos:match.start()])
+            blocks.append((match, source[match.start():match.end()]))
+            pos = match.end()
+        parts.append(source[pos:])
+        return blocks, "\n".join(parts)
+
+    codes = []
+    pous, rest = extract_blocks(_POU_RE, code)
+    for m, original in pous:
+        decl, body = _split_pou(original, m.group(1))
         codes.append(export_file.Code(m.group(2), None, None, [decl, body]))
-    rest = _POU_RE.sub("\n", rest)
-    rest = _TYPE_RE.sub("\n", rest)       # типы ни одно правило не читает
-    for i, m in enumerate(_GVL_RE.finditer(rest)):
-        codes.append(export_file.Code(f"GVL{i or ''}", None, None, [m.group(0)]))
-    rest = _GVL_RE.sub("\n", rest)
-    if _COMMENTS.sub("", rest).strip():
-        var_blocks = [m.group(0) for m in _VAR_RE.finditer(rest)]
-        body = _VAR_RE.sub("", rest).strip("\n")
+    _, rest = extract_blocks(_TYPE_RE, rest)
+    globals_, rest = extract_blocks(_GVL_RE, rest)
+    for i, (_, original) in enumerate(globals_):
+        codes.append(export_file.Code(f"GVL{i or ''}", None, None, [original]))
+    if engine.strip_comments(rest).strip():
+        blocks, body = extract_blocks(_VAR_RE, rest)
+        var_blocks = [original for _, original in blocks]
+        body = body.strip("\n")
         decl = "PROGRAM PLC_PRG\n" + "\n".join(var_blocks)
         codes.append(export_file.Code("PLC_PRG", None, None, [decl, body]))
     if not any(c.kind in ("program", "functionBlock", "function") for c in codes):
@@ -254,12 +268,12 @@ def _snippet_undeclared(code, xml, lang):
     FUNCTION_BLOCK / FUNCTION): голое тело может опираться на объявления вне фрагмента.
     Уровень medium, а не high: имя может быть глобальной переменной проекта, которую во
     фрагмент не передали; вызовы `X(` не проверяются — это может быть библиотека."""
-    if not _POU_RE.search(code):
+    text = engine.blank_comments(code, strings=True)
+    if not _POU_RE.search(text):
         return []
     root = ET.fromstring(xml)
     pous, _ = engine.extract(root)
     known = {n.lower() for n in pous} | {n.lower() for n in engine.globals_of(root)}
-    text = _COMMENTS.sub(" ", code)
     for t in re.finditer(r"\bTYPE\s+([A-Za-z_]\w*)(.*?)\bEND_TYPE\b", text, re.S | re.I):
         known.add(t.group(1).lower())
         em = re.search(r"\(([^()]*)\)", t.group(2))

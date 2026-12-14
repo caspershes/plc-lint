@@ -359,23 +359,26 @@ def globals_of(root):
     return decl
 
 
+# Один проход: маркеры комментариев внутри литералов и кавычки внутри
+# комментариев не меняют границ токена. В ST символ $ экранирует следующий знак.
+_ST_TOKEN = re.compile(
+    r"""(?P<string>'(?:\$[^\n]|[^'$\n])*'|"(?:\$[^\n]|[^"$\n])*")|\(\*.*?\*\)|//[^\n]*""",
+    re.S,
+)
+
+
 def strip_comments(s: str) -> str:
-    """Удаляет комментарии ВМЕСТЕ с переводами строк внутри них. Только для правил без
-    номера строки (поиск имён, счёт строк): после многострочного `(* … *)` нумерация
-    съезжает вверх — построчным правилам нужен blank_comments."""
-    s = re.sub(r'\(\*.*?\*\)', '', s, flags=re.S)
-    s = re.sub(r'//[^\n]*', '', s)
-    return s
+    """Удаляет комментарии вместе с переносами строк. Для привязки к строкам см. blank_comments."""
+    return _ST_TOKEN.sub(lambda m: m.group("string") or "", s)
 
 
-def blank_comments(s: str) -> str:
-    """Гасит комментарии, СОХРАНЯЯ длину и переносы строк (символы → пробелы, \\n остаются).
-    Нужно для построчных правил: strip_comments сдвинул бы нумерацию строк в отчёте."""
+def blank_comments(s: str, *, strings=False) -> str:
+    """Заменяет комментарии и, по запросу, литералы пробелами с сохранением позиций."""
     def repl(m):
-        return re.sub(r'[^\n]', ' ', m.group(0))
-    s = re.sub(r'\(\*.*?\*\)', repl, s, flags=re.S)
-    s = re.sub(r'//[^\n]*', repl, s)
-    return s
+        if not strings and m.group("string"):
+            return m.group()
+        return re.sub(r"[^\n]", " ", m.group())
+    return _ST_TOKEN.sub(repl, s)
 
 
 # ---------- общий разбор ST: вызовы, аргументы, идентификаторы ----------
@@ -2937,9 +2940,11 @@ _DIV0_RE = re.compile(r'(?:/|\bMOD\b)\s*0+(?:\.0+)?(?![.\deE])', re.I)
 def heur_div_zero(pous):
     hits = []
     for name, d in pous.items():
-        for i, ln in enumerate(blank_comments(d["body"]).splitlines(), 1):
+        body = d["body"]
+        lines = body.splitlines()
+        for i, ln in enumerate(blank_comments(body, strings=True).splitlines(), 1):
             if _DIV0_RE.search(ln):
-                hits.append((name, i, ln.strip()))
+                hits.append((name, i, lines[i - 1].strip()))
     return hits
 
 
