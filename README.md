@@ -126,7 +126,7 @@ water and Ladder make-up control. `itp_clean` is the working program (no code fi
 lists which seven the linter catches and which two (logic errors) no static check can see. More:
 [plc-linter.com/codesys-4](https://plc-linter.com/codesys-4).
 
-Source libraries (.fbslib) are supported, including nested ST functions and methods. Public library POUs are not flagged as dead code. Referenced dependencies are not analyzed automatically. A mixed .fbsws is checked in full, and missing members stop the check. MCP returns projects[] for workspaces with multiple members.
+Source library folders (.fbslib) are supported, including ST functions and reading nested methods. See the [coverage limits and reproducible checks](docs/codesys-source-libraries.md), especially the limited structural analysis of nested bodies. Public library POUs are not flagged as dead code. Referenced dependencies are not analyzed automatically. A mixed .fbsws is checked in full, and missing members stop the check. MCP returns projects[] for workspaces with multiple members.
 
 ## Run it on your own machine
 

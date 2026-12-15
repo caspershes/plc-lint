@@ -4818,6 +4818,21 @@ def analyze_c4(src, profiles=None, lang="ru") -> Report:
         rep.findings = [f for f in rep.findings if f.rule != "dead-pou"]
         rep.coverage["library"] = True
 
+    # Nested bodies have their own source coordinates. extract() includes them in
+    # usage text, but does not pass them to structural rules for the owning POU.
+    # Check literal division independently; do not merge bodies across scopes.
+    for sub in proj.subs:
+        if sub.parent is None:
+            continue
+        key = f"{sub.parent.name}.{sub.name}"
+        for nm, ln, code in heur_div_zero({key: {"body": sub.body}}):
+            finding = Finding(
+                rule="div-by-zero", severity=_sev("div-by-zero"),
+                title=i18n.rule_title(lang, "div-by-zero"), pou=nm, line=ln,
+                detail=i18n.detail(lang, "div-by-zero"), code=code)
+            finding.file = sub.rel
+            rep.findings.append(finding)
+
     gvl_unknown = any(u["key"] == "gvl" for u in proj.unsupported)
     if gvl_unknown:
         # глобалы объявлены в файле, который мы не читаем: «нет в GVL» было бы ложью

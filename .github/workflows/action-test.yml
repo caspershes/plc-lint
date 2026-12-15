@@ -23,6 +23,7 @@ jobs:
           python-version: "3.12"
       # Заодно каждый push проверяет главное обещание: локальный запуск не ходит в сеть
       - run: python tests/cli_local.py
+      - run: python tests/c4_library.py
 
   action:
     runs-on: ubuntu-latest
@@ -116,6 +117,25 @@ jobs:
           grep -q '^::error file=.*bugs.prg.ld,line=[0-9]' "$RUNNER_TEMP/ann.txt" \
             || { echo "аннотации без file= и строки"; cat "$RUNNER_TEMP/ann.txt"; exit 1; }
           echo "аннотаций с file=: $(grep -c '::.* file=' "$RUNNER_TEMP/ann.txt")"
+
+      - id: libraries
+        uses: ./
+        with:
+          path: ${{ steps.fx.outputs.dir }}c4/mixed.fbsws
+          fail-on: high
+
+      - name: Check mixed device and source-library workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ "${{ steps.libraries.outputs.files }}" = "3" ]
+          [ "${{ steps.libraries.outputs.high }}" = "0" ]
+          python - "${{ steps.libraries.outputs.json }}" <<'PYCODE'
+          import json, sys
+          with open(sys.argv[1]) as stream:
+              reports = json.load(stream)
+          assert {r["file"] for r in reports} == {"st_clean.fbsdev", "MathKit.fbslib", "PumpKit.fbslib"}
+          PYCODE
 
   # Тот же прогон, но Action берётся так, как его подключает пользователь: по тегу.
   # Работает и в основном репозитории, и в публичной выкладке: caspershes/plc-lint

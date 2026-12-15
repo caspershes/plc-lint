@@ -19,4 +19,22 @@ with tempfile.TemporaryDirectory() as d:
  else: raise AssertionError('missing member silently skipped')
  p=subprocess.run([sys.executable,str(root/'cli.py'),str(w),'--json'],capture_output=True,text=True)
  assert p.returncode and json.loads(p.stdout)==[]
+with tempfile.TemporaryDirectory() as d:
+ d=pathlib.Path(d); p=d/'PumpKit.fbslib';shutil.copytree(fx/'PumpKit.fbslib',p)
+ method=p/'FB_Pump.fb.st^/Stop.meth.st'
+ method.write_text("METHOD PUBLIC Stop\nVAR\n    iValue : INT;\nEND_VAR\niValue := 1 / 0;\nbRunning := FALSE;\nEND_METHOD\n")
+ result=engine.analyze_c4(str(p))
+ finding=next(x for x in result.findings if x.rule=='div-by-zero')
+ assert finding.line==5
+ response=mcp_server.lint_file({'path':str(p)})
+ assert any(x['rule']=='div-by-zero' and x['line']==5 and 'Stop.meth.st' in x.get('source','') for x in response['findings'])
+ run=subprocess.run([sys.executable,str(root/'cli.py'),str(p),'--json','--fail-on','high'],capture_output=True,text=True)
+ assert run.returncode==1, run.stderr
+ result=json.loads(run.stdout)
+ assert len(result)==1
+ assert any(x['rule']=='div-by-zero' and x['line']==5 and 'Stop.meth.st' in x.get('source','') for x in result[0]['findings'])
+ # Unknown library objects must appear in coverage diagnostics.
+ (p/'Unsupported.unknown').write_text('unrecognized source object')
+ response=mcp_server.lint_file({'path':str(p)})
+ assert 'Unsupported.unknown' in json.dumps(response)
 print('LIBRARY OK')
