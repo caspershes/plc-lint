@@ -8,6 +8,8 @@ catch it, because the syntax is valid. PLC Lint does.
 
 👉 **Try it free (no signup): [plc-linter.com](https://plc-linter.com)** &nbsp;·&nbsp; **Run it locally: [plc-lint.exe](https://github.com/caspershes/plc-lint/releases/latest)** &nbsp;·&nbsp; **[Live sample report](https://plc-linter.com/demo)** &nbsp;·&nbsp; **[Rule reference with code examples](https://plc-linter.com/rules)**
 
+**[Donate to PLC Lint Community](https://app.lava.top/452483648?donate=open)** · Voluntary donations support development of the free toolkit.
+
 This is the report on the known-bad project bundled in [`examples/`](examples/), and every
 finding on it is listed there, so you can check the tool against a known answer before
 you point it at anything of your own:
@@ -37,8 +39,6 @@ The same run in a terminal, if you prefer the console:
 **[PLC Lint Engineering](https://plc-linter.com/second-opinion)** is a separate paid review by an engineer. Get a written assessment of findings, priorities and questions to resolve before handover. Scope and material transfer are agreed before work. This service does not certify safety or replace commissioning.
 
 The website also offers optional Pro and Team account features. Engineering review is purchased separately.
-
-If Community helps your work, you can [support its development with a voluntary donation](https://app.lava.top/452483648?donate=open). Donations support the free toolkit; they do not purchase a subscription or an Engineering review.
 
 ## What it catches
 
