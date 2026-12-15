@@ -38,6 +38,8 @@ The same run in a terminal, if you prefer the console:
 
 The website also offers optional Pro and Team account features. Engineering review is purchased separately.
 
+If Community helps your work, you can [support its development with a voluntary donation](https://app.lava.top/452483648?donate=open). Donations support the free toolkit; they do not purchase a subscription or an Engineering review.
+
 ## What it catches
 
 Real findings from 8 real boiler-house projects (CODESYS 3.5 SP17, scores 62–86/100):
