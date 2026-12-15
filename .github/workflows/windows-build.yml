@@ -93,6 +93,7 @@ jobs:
             $_.rule -eq 'div-by-zero' -and $_.line -eq 5 -and $_.source -like '*Stop.meth.st'
           }
           if (-not $finding) { throw "missing library method finding or source location" }
+          exit 0  # The expected native exit code 1 must not fail the workflow step.
 
       - uses: actions/upload-artifact@v4
         with:
