@@ -1,9 +1,8 @@
 # CODESYS 4 source libraries
 
 PLC Lint Community analyzes `.fbslib` source folders locally. The initial support
-shipped in v1.12. The current source also checks literal division by zero inside
+shipped in v1.12. Since v1.12.1, PLC Lint checks literal division by zero inside
 nested methods, actions and property accessors, with the original file and line.
-This additional check is not present in the v1.12 executable.
 
 ## Run a library or workspace
 
@@ -29,7 +28,7 @@ workspace path as its `path` input.
 - Public library POUs are not treated as unused merely because their callers are
   in another project.
 - Nested methods, actions and ST property accessors are read for identifier usage
-  and declaration checks. The current source checks literal division by zero in
+  and declaration checks. v1.12.1 checks literal division by zero in
   their bodies. Other structural rules are not yet systematically applied to
   these nested bodies. A clean result does not mean full method coverage.
 - Dependencies are reported but not traversed or analyzed automatically. Include
