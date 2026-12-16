@@ -46,7 +46,7 @@ import engine  # noqa: E402
 import export_file  # noqa: E402
 import i18n  # noqa: E402
 
-VERSION = "1.12.1"
+VERSION = "1.13.0"
 PROFILES = ("plcopen-naming", "heating")
 SEV_ORDER = ("high", "medium", "low")
 EXIT_OK, EXIT_FINDINGS, EXIT_ERROR = 0, 1, 2
