@@ -1,0 +1,47 @@
+name: CODESYS 4 compile and lint
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: [self-hosted, linux, codesys4]
+    timeout-minutes: 20
+    env:
+      C4_PROJECT: plc/Machine.fbsdev
+      C4_APPLICATION: Application.iecapp
+    steps:
+      - name: Check out the project
+        id: checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Compile
+        shell: bash
+        run: |
+          case "$C4_PROJECT" in
+            *.fbsdev)
+              application="$C4_PROJECT/$C4_APPLICATION"
+              c4-cli library restore --project "$application"
+              c4-cli bootapp compile --application "$application" --dry-run --verbose
+              ;;
+            *.fbslib)
+              c4-cli library restore --project "$C4_PROJECT"
+              c4-cli library check --project "$C4_PROJECT" --pointer-size 32 --log-level information
+              ;;
+            *)
+              echo "C4_PROJECT must point to a .fbsdev or .fbslib folder." >&2
+              exit 2
+              ;;
+          esac
+
+      - name: Lint
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: caspershes/plc-lint@v1.12.1
+        with:
+          path: ${{ env.C4_PROJECT }}
+          fail-on: high

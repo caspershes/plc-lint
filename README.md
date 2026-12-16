@@ -163,6 +163,10 @@ to be allowed to send anywhere.
 
 ## In CI
 
+For CODESYS 4, use the [Compile and Lint workflow template](examples/ci/README.md)
+to run the CODESYS compiler and PLC Lint as separate steps for a device project
+or source library.
+
 If your PLC project lives in git, the export can be checked on every push. There's a
 GitHub Action in this repository:
 
