@@ -370,7 +370,15 @@ def _write_watch_report(path, content):
                                          dir=os.path.dirname(path), delete=False) as report:
             temporary = report.name
             report.write(content)
-        os.replace(temporary, path)
+        # A Windows reader can briefly block replacement of the report.
+        for attempt in range(5):
+            try:
+                os.replace(temporary, path)
+                break
+            except PermissionError:
+                if sys.platform != "win32" or attempt == 4:
+                    raise
+                time.sleep(0.15)
     finally:
         if temporary and os.path.exists(temporary):
             os.unlink(temporary)
