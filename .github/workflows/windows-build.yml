@@ -47,6 +47,8 @@ jobs:
           $exe = "dist\plc-lint.exe"
           & $exe --version
           if ($LASTEXITCODE -ne 0) { throw "exe не запускается" }
+          $helpText = & $exe --help
+          if ($LASTEXITCODE -ne 0 -or "$helpText" -notmatch '--watch') { throw "параметр --watch не найден" }
 
           # Фикстура лежит в examples/ (публичный репозиторий) или tests/fixtures/
           $fx = @("examples\synthetic_bugs.xml", "tests\fixtures\synthetic_bugs.xml") |
@@ -83,6 +85,7 @@ jobs:
           $copy = Join-Path $env:RUNNER_TEMP 'PumpKit.fbslib'
           Copy-Item $library $copy -Recurse
           $method = Join-Path $copy 'FB_Pump.fb.st^/Stop.meth.st'
+          $cleanMethod = Get-Content $method -Raw
           @('METHOD PUBLIC Stop', 'VAR', '    iValue : INT;', 'END_VAR',
             'iValue := 1 / 0;', 'bRunning := FALSE;', 'END_METHOD') |
             Set-Content -Path $method -Encoding utf8
@@ -93,6 +96,28 @@ jobs:
             $_.rule -eq 'div-by-zero' -and $_.line -eq 5 -and $_.source -like '*Stop.meth.st'
           }
           if (-not $finding) { throw "missing library method finding or source location" }
+
+          $report = Join-Path $env:RUNNER_TEMP 'PumpKit-report.html'
+          $watch = Start-Process -FilePath $exe -ArgumentList ('"{0}" --watch --lang en' -f $copy) -PassThru
+          function Wait-WatchReport($expectedFinding) {
+            $deadline = (Get-Date).AddSeconds(30)
+            do {
+              if ($watch.HasExited) { throw "watch process exited early" }
+              if (Test-Path $report) {
+                $hasFinding = (Get-Content $report -Raw) -match 'iValue := 1 / 0'
+                if ($hasFinding -eq $expectedFinding) { return }
+              }
+              Start-Sleep -Milliseconds 250
+            } while ((Get-Date) -lt $deadline)
+            throw "watch report did not reach expected state"
+          }
+          try {
+            Wait-WatchReport $true
+            Set-Content -Path $method -Value $cleanMethod -Encoding utf8
+            Wait-WatchReport $false
+          } finally {
+            if (-not $watch.HasExited) { taskkill /PID $watch.Id /T /F | Out-Null }
+          }
           exit 0  # The expected native exit code 1 must not fail the workflow step.
 
       - uses: actions/upload-artifact@v4

@@ -154,6 +154,21 @@ python cli.py p.xml --fail-on high       # exit code 1 if there are high-severit
 python cli.py p.xml --profile heating    # optional rule profiles: heating, plcopen-naming
 ```
 
+### Check again after saving
+
+Run PLC Lint with `--watch` to check a CODESYS 4 project folder or library,
+or a single `.export` or PLCopen XML file, whenever it changes:
+
+```powershell
+.\plc-lint.exe "C:\Projects\Plant.fbsdev" --watch --open
+```
+
+From source, use `python cli.py` in place of the executable. PLC Lint checks the
+input once at startup and again after the files settle, updating one HTML report
+beside the input. `--open` opens that report once. Refresh the browser to see
+later results. Use `--html PATH` for a different report path and Ctrl+C to stop.
+For CODESYS 3.5, save a fresh export to the same path to trigger the next check.
+
 The report is identical to the hosted one: same 60 rules, same engine file. What the
 hosted version adds: sharing a link, history across builds, diffs between two exports,
 the acceptance protocol and the signed certificate. What only the local version does:

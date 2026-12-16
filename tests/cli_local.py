@@ -14,10 +14,13 @@ socket подменяется на взрывающийся, и весь про�
 import io
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -197,6 +200,45 @@ if check(C4 is not None, "синтетика CODESYS 4 на месте"):
                           "--json"], capture_output=True, text=True, timeout=120)
     check([r["file"] for r in json.loads(res.stdout or "[]")] == ["st_bugs.fbsdev"],
           "рабочая область .fbsws → её проекты")
+
+    print("10. --watch: один отчёт после сохранения")
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp) / "Watch.fbsdev"
+        shutil.copytree(Path(C4) / "st_clean.fbsdev", project)
+        source = project / "Application.iecapp^" / "PLC_PRG.prg.st"
+        original = source.read_text(encoding="utf-8")
+        report_path = project / "watch.html"
+        output = io.StringIO()
+        tick = 0
+        first_report = ""
+
+        def watch_tick(_delay):
+            global tick, first_report
+            tick += 1
+            if tick == 3:
+                if report_path.is_file():
+                    first_report = report_path.read_text(encoding="utf-8")
+                source.write_text("", encoding="utf-8")
+            elif tick == 4:
+                source.write_text(original.replace("iRes := fbScale.Scale(iFactor := 3);",
+                                                   "iRes := 1 / 0;"), encoding="utf-8")
+            elif tick == 7:
+                cache = project / ".intermediate"
+                cache.mkdir()
+                (cache / "compiler.log").write_text("cache", encoding="utf-8")
+            elif tick == 11:
+                raise KeyboardInterrupt
+
+        with patch.object(cli.time, "sleep", watch_tick), \
+                patch.object(cli.time, "monotonic", lambda: tick / 2), \
+                patch.object(cli.sys, "stdout", output):
+            code = cli.main([str(project), "--watch", "--html", str(report_path),
+                             "--lang", "en", "--fail-on", "high"])
+        check(first_report and "1 / 0" not in first_report, "первичный отчёт создан до изменений")
+        check(output.getvalue().count("Local check") == 2,
+              "одна повторная проверка, отчёт и кэш её не запускают")
+        check(code == 1 and "1 / 0" in report_path.read_text(encoding="utf-8"),
+              "обновлённый отчёт содержит новую находку")
 
 print()
 print("CLI LOCAL OK" if not fail else f"CLI LOCAL: {fail} провал(ов)")

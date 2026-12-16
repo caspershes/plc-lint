@@ -118,6 +118,12 @@ STRINGS = {
     "cli.no_html": "не сохранять HTML",
     "cli.open": "открыть HTML в браузере",
     "cli.json": "машинный вывод в stdout; файлов не пишет, если не задан --html",
+    "cli.watch": "перепроверять один проект или экспорт после сохранения, остановка Ctrl+C",
+    "cli.watch_input": "--watch нужен один существующий файл .xml/.export или папка .fbsdev/.fbslib. Используйте консольный вывод вместо --json.",
+    "cli.watch_html": "для --watch укажите путь к отчёту с расширением .html или .htm",
+    "cli.watch_running": "Наблюдение за {path}. Ctrl+C — остановить.",
+    "cli.watch_checking": "Локальная проверка",
+    "cli.watch_failed": "Проверка не завершилась. Наблюдение продолжается.",
     "cli.fail_on": "вернуть код 1, если есть находки такого уровня и выше (для CI)",
     "cli.quiet": "только заголовки находок",
     "cli.no_color": "без ANSI-цветов",
@@ -393,7 +399,7 @@ STRINGS = {
     "bench.report_link": "весь срез →",
 
     # --- второе мнение перед пуском (услуга) ---
-    "so.title": "Второе мнение перед пуском · PLC Lint",
+    "so.title": "PLC Lint Engineering — инженерная проверка проекта",
     "so.h1": "Второе мнение перед пуском",
     "so.lead": ("Автоматический отчёт показывает, что не так в коде. Эта услуга отвечает на "
                 "следующий вопрос — <strong>чем это грозит именно на вашем объекте</strong> "
@@ -830,6 +836,12 @@ STRINGS = {
     "cli.no_html": "do not save HTML",
     "cli.open": "open the HTML in a browser",
     "cli.json": "machine-readable output to stdout; writes no files unless --html is given",
+    "cli.watch": "check one project or export again after saves, stop with Ctrl+C",
+    "cli.watch_input": "--watch needs one existing .xml/.export file or .fbsdev/.fbslib folder. Use console output instead of --json.",
+    "cli.watch_html": "with --watch, use an .html or .htm path for the report",
+    "cli.watch_running": "Watching {path}. Press Ctrl+C to stop.",
+    "cli.watch_checking": "Local check",
+    "cli.watch_failed": "The check did not complete. Watching for further changes.",
     "cli.fail_on": "exit with code 1 if there are findings of this level or above (for CI)",
     "cli.quiet": "finding titles only",
     "cli.no_color": "no ANSI colours",
@@ -1097,7 +1109,7 @@ STRINGS = {
     "bench.report_link": "see the full benchmark →",
 
     # --- second opinion before commissioning (service) ---
-    "so.title": "Second opinion before commissioning · PLC Lint",
+    "so.title": "PLC Lint Engineering — independent PLC code review",
     "so.h1": "A second opinion before you commission",
     "so.lead": ("The automatic report tells you what is wrong in the code. This service answers the next question: <strong>what it actually means on your site</strong>, and "
                 "what to fix first."),

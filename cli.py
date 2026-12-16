@@ -20,6 +20,7 @@ PLC Lint — локальная проверка экспорта PLCopenXML. Ф
     plc-lint p.xml --fail-on high         код возврата 1, если есть высокие
     plc-lint p.xml --profile heating      отраслевой профиль (heating, plcopen-naming)
     plc-lint Machine.fbsdev               проект CODESYS 4 прямо из папки, без выгрузки
+    plc-lint Machine.fbsdev --watch       перепроверять после сохранения
     plc-lint Plant.fbsws                  проекты рабочей области CODESYS 4
     plc-lint .                            каталог: *.xml, *.export и папки .fbsdev рекурсивно
 
@@ -33,7 +34,10 @@ import json
 import os
 import string
 import sys
+import tempfile
+import time
 import webbrowser
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -334,6 +338,76 @@ def _finding_json(f, path):
 _HTML_BESIDE = ""      # --html без значения: отчёт рядом с каждым входным файлом
 
 
+def _watch_snapshot(path, report_path):
+    """Track saved inputs, leaving generated reports and IDE caches out of the scan."""
+    snapshot = {}
+    if path.endswith(c4_project.PROJECT_SUFFIXES):
+        for folder, dirs, names in os.walk(path):
+            dirs[:] = [name for name in dirs if not name.startswith(".")]
+            for name in names:
+                if not name.startswith("."):
+                    _watch_stat(os.path.join(folder, name), report_path, snapshot)
+    else:
+        _watch_stat(path, report_path, snapshot)
+    return snapshot
+
+
+def _watch_stat(path, report_path, snapshot):
+    if os.path.normcase(path) == report_path:
+        return
+    try:
+        entry = os.stat(path)
+    except OSError:
+        return  # The editor may be replacing this file.
+    snapshot[path] = (entry.st_ino, entry.st_size, entry.st_mtime_ns, entry.st_ctime_ns)
+
+
+def _write_watch_report(path, content):
+    # Keep the last complete report readable while a new one is being written.
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", prefix=".plc-lint-",
+                                         dir=os.path.dirname(path), delete=False) as report:
+            temporary = report.name
+            report.write(content)
+        os.replace(temporary, path)
+    finally:
+        if temporary and os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def _watch(args, lang):
+    path = args.files[0]
+
+    def status_text(key):
+        return i18n.t("cli.watch_" + key, lang)
+
+    report_path = os.path.normcase(os.path.realpath(args.html)) if args.html else None
+    print(status_text("running").format(path=path), flush=True)
+    pending = _watch_snapshot(path, report_path)
+    changed_at = time.monotonic()
+    checked = None
+    status = EXIT_OK
+    try:
+        while True:
+            snapshot = _watch_snapshot(path, report_path)
+            now = time.monotonic()
+            if snapshot != pending:
+                pending = snapshot
+                changed_at = now
+            if snapshot != checked and now - changed_at >= 1:
+                checked = snapshot
+                print(f"[{time.strftime('%H:%M:%S')}] {status_text('checking')}", flush=True)
+                status = _run_once(args, lang)
+                if status != EXIT_ERROR:
+                    args.open_ = False
+                else:
+                    print(status_text("failed"), file=sys.stderr, flush=True)
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        return status
+
+
 def main(argv=None):
     global COLOR
     _fix_console_encoding()
@@ -362,6 +436,7 @@ def main(argv=None):
     ap.add_argument("--no-html", action="store_true", help=H("no_html"))
     ap.add_argument("--open", dest="open_", action="store_true", help=H("open"))
     ap.add_argument("--json", action="store_true", help=H("json"))
+    ap.add_argument("--watch", action="store_true", help=H("watch"))
     ap.add_argument("--fail-on", choices=("high", "medium", "low", "none"), default="none",
                     help=H("fail_on"))
     ap.add_argument("--quiet", "-q", action="store_true", help=H("quiet"))
@@ -382,10 +457,29 @@ def main(argv=None):
         return EXIT_ERROR
 
     lang = args.lang or lang
+    if args.watch:
+        if len(args.files) != 1 or args.json:
+            ap.error(H("watch_input"))
+        path = os.path.realpath(args.files[0])
+        if not (c4_project.is_project(path) or
+                os.path.isfile(path) and path.lower().endswith((".xml", ".export"))):
+            ap.error(H("watch_input"))
+        args.files = [path]
+        if args.no_html:
+            args.html = None
+        else:
+            args.html = os.path.abspath(args.html or os.path.splitext(path)[0] + "-report.html")
+            if not args.html.lower().endswith((".html", ".htm")):
+                ap.error(H("watch_html"))
+
+    COLOR = not args.no_color and not args.json and _enable_ansi()
+    return _watch(args, lang) if args.watch else _run_once(args, lang, dragged)
+
+
+def _run_once(args, lang, dragged=False):
     # HTML пишется по умолчанию в обычном прогоне; машинный вывод (--json) файлов
     # не создаёт, пока HTML не попросили явно.
     want_html = not args.no_html and (args.html is not None or not args.json)
-    COLOR = not args.no_color and not args.json and _enable_ansi()
 
     try:
         files = expand(args.files)
@@ -446,14 +540,21 @@ def main(argv=None):
             dst = args.html if (args.html and args.html is not _HTML_BESIDE and len(files) == 1) \
                 else os.path.splitext(path.rstrip("/\\"))[0] + "-report.html"
             try:
-                with open(dst, "w", encoding="utf-8") as fh:
-                    fh.write(render_html(report, path, lang))
+                content = render_html(report, path, lang)
+                if args.watch:
+                    _write_watch_report(dst, content)
+                else:
+                    with open(dst, "w", encoding="utf-8") as fh:
+                        fh.write(content)
                 if not args.json:
                     print(c(f"  HTML: {dst}", "dim"))
                 if args.open_ or dragged:
-                    webbrowser.open("file://" + os.path.abspath(dst))
+                    webbrowser.open(Path(dst).absolute().as_uri() if args.watch
+                                    else "file://" + os.path.abspath(dst))
             except OSError as e:
                 print(f"не удалось записать HTML: {e}", file=sys.stderr)
+                if args.watch:
+                    return EXIT_ERROR
 
     if args.json:
         print(json.dumps([dict({
