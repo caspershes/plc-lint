@@ -169,7 +169,23 @@ beside the input. `--open` opens that report once. Refresh the browser to see
 later results. Use `--html PATH` for a different report path and Ctrl+C to stop.
 For CODESYS 3.5, save a fresh export to the same path to trigger the next check.
 
-The report is identical to the hosted one: same 60 rules, same engine file. What the
+### Review only new findings
+
+Point `--baseline` at an accepted version of the same project in the same format.
+The default HTML report is `Plant-new-findings.html`, and `--fail-on` applies
+to the new findings. Omit `--watch` for a one-time comparison.
+
+```powershell
+.\plc-lint.exe "C:\Projects\Plant.fbsdev" --baseline "C:\Accepted\Plant.fbsdev" --watch --open
+```
+
+Both versions use the current rule profiles. The accepted version is analyzed
+once at startup. Restart when you want to use a different baseline. Findings
+are matched by rule, project-relative source, object and code snippet (or detail
+for findings without a snippet). Moving a statement to a different line alone
+does not make it new.
+
+A full local report uses the same 60 rules and engine as the hosted analysis. What the
 hosted version adds: sharing a link, history across builds, diffs between two exports,
 the acceptance protocol and the signed certificate. What only the local version does:
 `.export`, the same rules plus the five device-and-visualisation checks above. A 30 MB

@@ -240,6 +240,36 @@ if check(C4 is not None, "синтетика CODESYS 4 на месте"):
         check(code == 1 and "1 / 0" in report_path.read_text(encoding="utf-8"),
               "обновлённый отчёт содержит новую находку")
 
+    print("11. --baseline: старые замечания не блокируют проверку")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        accepted = root / "Accepted.fbslib"
+        current = root / "Current.fbslib"
+        method = Path("FB_Pump.fb.st^/Stop.meth.st")
+        for library in (accepted, current):
+            shutil.copytree(Path(C4) / "PumpKit.fbslib", library)
+        accepted_code = ("METHOD PUBLIC Stop\nVAR\n    iValue : INT;\nEND_VAR\n"
+                         "iValue := 1 / 0;\nbRunning := FALSE;\nEND_METHOD\n")
+        (accepted / method).write_text(accepted_code, encoding="utf-8")
+        shifted_code = accepted_code.replace("iValue := 1", "\niValue := 1")
+        (current / method).write_text(shifted_code, encoding="utf-8")
+        command = [sys.executable, os.path.join(ROOT, "cli.py"), str(current),
+                   "--baseline", str(accepted), "--fail-on", "high", "--lang", "en"]
+        res = subprocess.run(command, capture_output=True, text=True, timeout=30)
+        html_path = root / "Current-new-findings.html"
+        check(res.returncode == 0 and "No new findings." in res.stdout,
+              "перенос строки не превращает старую находку в новую")
+        check(html_path.exists() and "No new findings." in html_path.read_text(encoding="utf-8"),
+              "HTML сравнения сохраняется отдельно")
+        new_code = shifted_code.replace("bRunning :=", "iValue := 2 / 0;\nbRunning :=")
+        (current / method).write_text(new_code, encoding="utf-8")
+        res = subprocess.run(command + ["--json"], capture_output=True, text=True, timeout=30)
+        payload = json.loads(res.stdout)[0]
+        check(res.returncode == 1 and payload["summary"]["high"] == 1,
+              "новая находка того же правила в том же методе блокирует проверку")
+        check(payload["baseline"] == accepted.name and payload["findings"][0]["line"] == 7,
+              "JSON показывает принятую версию и строку новой находки")
+
 print()
 print("CLI LOCAL OK" if not fail else f"CLI LOCAL: {fail} провал(ов)")
 sys.exit(1 if fail else 0)

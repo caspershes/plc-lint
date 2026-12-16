@@ -97,8 +97,11 @@ jobs:
           }
           if (-not $finding) { throw "missing library method finding or source location" }
 
-          $report = Join-Path $env:RUNNER_TEMP 'PumpKit-report.html'
-          $watch = Start-Process -FilePath $exe -ArgumentList ('"{0}" --watch --lang en' -f $copy) -PassThru
+          $accepted = Join-Path $env:RUNNER_TEMP 'Accepted.fbslib'
+          Copy-Item $library $accepted -Recurse
+          $report = Join-Path $env:RUNNER_TEMP 'PumpKit-new-findings.html'
+          $watchArgs = '"{0}" --watch --baseline "{1}" --lang en' -f $copy, $accepted
+          $watch = Start-Process -FilePath $exe -ArgumentList $watchArgs -PassThru
           function Wait-WatchReport($expectedFinding) {
             $deadline = (Get-Date).AddSeconds(30)
             do {

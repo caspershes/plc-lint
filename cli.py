@@ -37,6 +37,8 @@ import sys
 import tempfile
 import time
 import webbrowser
+from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -144,14 +146,13 @@ _HTML = string.Template("""<!doctype html>
 <h1>$h1</h1>
 <div class="meta"><code>$filename</code> · $meta</div>
 <div class="privacy">🔒 $privacy</div>
-<div class="claim"><div class="score $scls">$score</div><div><b>$score_head</b><br>
- <span class="meta">$score_sub</span></div></div>
+$overview
 $body
 <div class="foot">$foot</div>
 </div></body></html>""")
 
 
-def render_html(report, filename, lang):
+def render_html(report, filename, lang, *, baseline_label=""):
     esc = html.escape
     score = engine.quality_score(report)
     sev_label = i18n.severity_label(lang)
@@ -165,8 +166,11 @@ def render_html(report, filename, lang):
                      + "".join(f'<div class="f medium"><div class="w">{esc(n)}</div></div>'
                                for n in report.notes))
     if not report.findings:
-        parts.append('<div class="none"><b>' + esc(i18n.t("report.none_big", lang)) + "</b><br>"
-                     + '<span class="meta">' + esc(i18n.t("report.none_sub", lang)) + "</span></div>")
+        if baseline_label:
+            parts.append('<div class="none">' + esc(i18n.t("cli.baseline_none", lang)) + "</div>")
+        else:
+            parts.append('<div class="none"><b>' + esc(i18n.t("report.none_big", lang)) + "</b><br>"
+                         + '<span class="meta">' + esc(i18n.t("report.none_sub", lang)) + "</span></div>")
     for sev in SEV_ORDER:
         if not groups[sev]:
             continue
@@ -209,17 +213,22 @@ def render_html(report, filename, lang):
                '<a href="https://plc-linter.com/second-opinion?utm_source=local_report">One-time engineering review</a>'),
     }[lang if lang in ("ru", "en") else "ru"]
 
+    if baseline_label:
+        overview = f'<div class="claim">{esc(baseline_label)}</div>'
+    else:
+        score_class = "good" if score >= 85 else ("mid" if score >= 60 else "bad")
+        overview = (f'<div class="claim"><div class="score {score_class}">{score}</div>'
+                    f'<div><b>{esc(txt[3])}: {score}/100</b><br>'
+                    f'<span class="meta">{esc(txt[4])}</span></div></div>')
     return _HTML.substitute(
         lang=lang, title=f"{txt[0]} — {esc(report.name)}", h1=f"{txt[1]}: {esc(report.name)}",
         filename=esc(os.path.basename(filename.rstrip("/\\"))), meta=esc(meta), privacy=esc(txt[2]),
-        score=score, scls="good" if score >= 85 else ("mid" if score >= 60 else "bad"),
-        score_head=f"{txt[3]}: {score}/100", score_sub=esc(txt[4]),
-        body="\n".join(parts), foot=txt[5])
+        overview=overview, body="\n".join(parts), foot=txt[5])
 
 
 # ---------- вывод в консоль ----------
 
-def print_report(report, path, lang, quiet=False):
+def print_report(report, path, lang, quiet=False, *, baseline_label=""):
     sev_label = i18n.severity_label(lang)
     rule_fix = i18n.rule_fix(lang)
     s = report.summary
@@ -229,8 +238,10 @@ def print_report(report, path, lang, quiet=False):
     print(c(f"  {report.name}", "b") + c(f"   ({os.path.basename(path)})", "dim"))
     print(c(f"  {'─' * 66}", "dim"))
     tone = "ok" if score >= 85 else ("medium" if score >= 60 else "high")
-    line = (f"  {c(str(score) + '/100', tone)}   "
-            f"{c(str(s['high']), 'high')} · {c(str(s['medium']), 'medium')} · {c(str(s['low']), 'low')}"
+    if baseline_label:
+        print(f"  {baseline_label}")
+    line = ("  " + ("" if baseline_label else f"{c(str(score) + '/100', tone)}   ")
+            + f"{c(str(s['high']), 'high')} · {c(str(s['medium']), 'medium')} · {c(str(s['low']), 'low')}"
             # у .export POU не читаются — показываем то, что реально разобрано
             f"   {c(('POU ' + str(report.pou_count)) if report.pou_count else i18n.term(lang, 'scope.units', n=report.units), 'dim')}")
     print(line)
@@ -238,7 +249,7 @@ def print_report(report, path, lang, quiet=False):
 
     _print_notes(report, lang)
     if not report.findings:
-        print("  " + c(i18n.t("report.none_big", lang), "ok"))
+        print("  " + c(i18n.t("cli.baseline_none" if baseline_label else "report.none_big", lang), "ok"))
         return
 
     for sev in SEV_ORDER:
@@ -338,6 +349,41 @@ def _finding_json(f, path):
 _HTML_BESIDE = ""      # --html без значения: отчёт рядом с каждым входным файлом
 
 
+def _is_single_input(path):
+    return (c4_project.is_project(path) or
+            os.path.isfile(path) and path.lower().endswith((".xml", ".export")))
+
+
+def _analyze_input(path, profiles, lang):
+    if c4_project.is_project(path):
+        return engine.analyze_c4(path, profiles=profiles, lang=lang), os.path.splitext(path)[1]
+    with open(path, "rb") as fh:
+        data = fh.read()
+    # CODESYS native exports sometimes carry the .xml extension.
+    if export_file.looks_like_export(data[:400]):
+        return engine.analyze_export(path, profiles=profiles, lang=lang), ".export"
+    return engine.analyze(data, profiles=profiles, lang=lang), ".xml"
+
+
+def _finding_identity(finding):
+    # Lines can shift between saves. Keep repeated occurrences and distinguish
+    # different statements in the same object, or use detail for non-code rules.
+    return (finding.rule, finding.severity, finding.pou, finding.file,
+            (finding.code or "").strip() or (finding.detail or "").strip())
+
+
+def _new_findings(current, baseline):
+    remaining = Counter(map(_finding_identity, baseline.findings))
+    added = []
+    for finding in current.findings:
+        key = _finding_identity(finding)
+        if remaining[key]:
+            remaining[key] -= 1
+        else:
+            added.append(finding)
+    return added
+
+
 def _watch_snapshot(path, report_path):
     """Track saved inputs, leaving generated reports and IDE caches out of the scan."""
     snapshot = {}
@@ -362,7 +408,7 @@ def _watch_stat(path, report_path, snapshot):
     snapshot[path] = (entry.st_ino, entry.st_size, entry.st_mtime_ns, entry.st_ctime_ns)
 
 
-def _write_watch_report(path, content):
+def _write_html_atomically(path, content):
     # Keep the last complete report readable while a new one is being written.
     temporary = None
     try:
@@ -384,7 +430,7 @@ def _write_watch_report(path, content):
             os.unlink(temporary)
 
 
-def _watch(args, lang):
+def _watch(args, lang, baseline):
     path = args.files[0]
 
     def status_text(key):
@@ -406,7 +452,7 @@ def _watch(args, lang):
             if snapshot != checked and now - changed_at >= 1:
                 checked = snapshot
                 print(f"[{time.strftime('%H:%M:%S')}] {status_text('checking')}", flush=True)
-                status = _run_once(args, lang)
+                status = _run_once(args, lang, baseline=baseline)
                 if status != EXIT_ERROR:
                     args.open_ = False
                 else:
@@ -445,6 +491,7 @@ def main(argv=None):
     ap.add_argument("--open", dest="open_", action="store_true", help=H("open"))
     ap.add_argument("--json", action="store_true", help=H("json"))
     ap.add_argument("--watch", action="store_true", help=H("watch"))
+    ap.add_argument("--baseline", metavar="PATH", help=H("baseline"))
     ap.add_argument("--fail-on", choices=("high", "medium", "low", "none"), default="none",
                     help=H("fail_on"))
     ap.add_argument("--quiet", "-q", action="store_true", help=H("quiet"))
@@ -465,26 +512,40 @@ def main(argv=None):
         return EXIT_ERROR
 
     lang = args.lang or lang
-    if args.watch:
-        if len(args.files) != 1 or args.json:
-            ap.error(H("watch_input"))
+    if args.watch or args.baseline:
+        input_error = "baseline_input" if args.baseline else "watch_input"
+        if len(args.files) != 1:
+            ap.error(H(input_error))
         path = os.path.realpath(args.files[0])
-        if not (c4_project.is_project(path) or
-                os.path.isfile(path) and path.lower().endswith((".xml", ".export"))):
+        if not _is_single_input(path):
+            ap.error(H(input_error))
+        if args.watch and args.json:
             ap.error(H("watch_input"))
         args.files = [path]
-        if args.no_html:
-            args.html = None
-        else:
-            args.html = os.path.abspath(args.html or os.path.splitext(path)[0] + "-report.html")
+        if not args.no_html and (args.html is not None or not args.json):
+            suffix = "-new-findings.html" if args.baseline else "-report.html"
+            args.html = os.path.abspath(args.html or os.path.splitext(path)[0] + suffix)
             if not args.html.lower().endswith((".html", ".htm")):
-                ap.error(H("watch_html"))
+                ap.error(H("html_path"))
+        else:
+            args.html = None
+
+    baseline = None
+    if args.baseline:
+        args.baseline = os.path.realpath(args.baseline)
+        if not _is_single_input(args.baseline):
+            ap.error(H("baseline_input"))
+        try:
+            baseline = _analyze_input(args.baseline, args.profile, lang)
+        except Exception as exc:
+            print(H("baseline_error").format(path=args.baseline, error=exc), file=sys.stderr)
+            return EXIT_ERROR
 
     COLOR = not args.no_color and not args.json and _enable_ansi()
-    return _watch(args, lang) if args.watch else _run_once(args, lang, dragged)
+    return _watch(args, lang, baseline) if args.watch else _run_once(args, lang, dragged, baseline)
 
 
-def _run_once(args, lang, dragged=False):
+def _run_once(args, lang, dragged=False, baseline=None):
     # HTML пишется по умолчанию в обычном прогоне; машинный вывод (--json) файлов
     # не создаёт, пока HTML не попросили явно.
     want_html = not args.no_html and (args.html is not None or not args.json)
@@ -503,20 +564,7 @@ def _run_once(args, lang, dragged=False):
     results, worst, failed = [], "none", False
     for path in files:
         try:
-            if c4_project.is_project(path):
-                report = engine.analyze_c4(path, profiles=args.profile, lang=lang)
-                data = None
-            else:
-                with open(path, "rb") as fh:
-                    data = fh.read()
-            # .export — другой формат (дерево устройств и экраны), и у него свои правила.
-            # Опознаём по содержимому, а не по расширению: экспорт сохраняют и как .xml.
-            if data is None:
-                pass
-            elif export_file.looks_like_export(data[:400]):
-                report = engine.analyze_export(path, profiles=args.profile, lang=lang)
-            else:
-                report = engine.analyze(data, profiles=args.profile, lang=lang)
+            report, input_type = _analyze_input(path, args.profile, lang)
         except FileNotFoundError:
             print(f"не найден: {path}", file=sys.stderr)
             failed = True
@@ -536,21 +584,32 @@ def _run_once(args, lang, dragged=False):
             failed = True
             continue
 
+        baseline_label = ""
+        if baseline:
+            accepted, accepted_type = baseline
+            if input_type != accepted_type:
+                print(i18n.t("cli.baseline_format", lang), file=sys.stderr)
+                return EXIT_ERROR
+            name = os.path.basename(args.baseline)
+            baseline_label = i18n.t("cli.baseline_label", lang).format(name=name)
+            notes = report.notes + [i18n.t("cli.baseline_note", lang).format(note=n) for n in accepted.notes]
+            report = replace(report, findings=_new_findings(report, accepted), notes=notes)
+
         results.append((path, report))
         for sev in SEV_ORDER:
             if report.summary[sev] and SEV_ORDER.index(sev) < (SEV_ORDER.index(worst) if worst in SEV_ORDER else 99):
                 worst = sev
 
         if not args.json:
-            print_report(report, path, lang, quiet=args.quiet)
+            print_report(report, path, lang, quiet=args.quiet, baseline_label=baseline_label)
 
         if want_html:
             dst = args.html if (args.html and args.html is not _HTML_BESIDE and len(files) == 1) \
                 else os.path.splitext(path.rstrip("/\\"))[0] + "-report.html"
             try:
-                content = render_html(report, path, lang)
-                if args.watch:
-                    _write_watch_report(dst, content)
+                content = render_html(report, path, lang, baseline_label=baseline_label)
+                if args.watch or baseline:
+                    _write_html_atomically(dst, content)
                 else:
                     with open(dst, "w", encoding="utf-8") as fh:
                         fh.write(content)
@@ -561,14 +620,14 @@ def _run_once(args, lang, dragged=False):
                                     else "file://" + os.path.abspath(dst))
             except OSError as e:
                 print(f"не удалось записать HTML: {e}", file=sys.stderr)
-                if args.watch:
+                if args.watch or baseline:
                     return EXIT_ERROR
 
     if args.json:
         print(json.dumps([dict({
             "file": os.path.basename(p),
             "project": r.name,
-            "score": engine.quality_score(r),
+            **({"baseline": os.path.basename(args.baseline)} if baseline else {"score": engine.quality_score(r)}),
             "pou_count": r.pou_count,
             "summary": r.summary,
             "rule_counts": engine.rule_counts(r),
