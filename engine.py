@@ -636,7 +636,7 @@ _DIVVAR_RE = re.compile(r'/\s*([A-Za-z_]\w*)')
 def _has_nonzero_guard(var, text):
     """Есть ли где-то в POU защита делителя от нуля: var<>0 / var>0 / var>=1 / 0<var."""
     v = re.escape(var)
-    return bool(re.search(rf'\b{v}\b\s*(?:<>|>)\s*0(?![.\d])', text, re.I)
+    return bool(re.search(rf'\b{v}\b\s*(?:<>|>)\s*0(?:\.0+)?(?![.\w])', text, re.I)
                 or re.search(rf'\b{v}\b\s*>=\s*[1-9]', text, re.I)
                 or re.search(rf'0\s*<\s*\b{v}\b', text, re.I))
 
@@ -4780,6 +4780,55 @@ def _c4_unparsed_names(proj, limit=2_000_000):
     return names
 
 
+_C4_GVL_REF = r"[A-Za-z_]\w*(?:[ \t]*\.[ \t]*\w+)*"
+_C4_GVL_DIV = re.compile(rf"/\s*({_C4_GVL_REF})(?!\w|\s*[.\[\^])")
+_C4_GVL_WRITE = re.compile(
+    rf"(?<![\w.])({_C4_GVL_REF})\s*:=|(?:=>|\bADR\s*\()\s*({_C4_GVL_REF})", re.I)
+
+
+def _c4_global_divisors(proj, unparsed):
+    """Zero-initialized numeric GVL operands with no visible source of writes."""
+    candidates, seen, ambiguous = {}, set(), set()
+    for gvl in proj.gvls:
+        namespace = gvl["namespace"]
+        if not namespace:
+            continue
+        for name, address, typ, initial, _comment, _constant in gvl["vars"]:
+            key = f"{namespace}.{name}".lower()
+            if key in seen:
+                ambiguous.add(key)
+            seen.add(key)
+            if not address and not gvl["retained"] and typ.upper() in NUMERIC_TYPES \
+                    and name.lower() not in unparsed and (
+                        not initial or re.fullmatch(r"[+-]?0+(?:\.0+)?", initial)):
+                candidates[key] = gvl["qualified"]
+    if not candidates:
+        return
+
+    def key_of(reference):
+        return re.sub(r"[ \t]+", "", reference).lower()
+
+    bodies = [(pou, st_mask(pou.body)) for pou in proj.pous + proj.subs]
+    writes = {key_of(m.group(1) or m.group(2)) for _, text in bodies
+              for m in _C4_GVL_WRITE.finditer(text)}
+    for pou, text in bodies:
+        if pou.lang != "st":
+            continue
+        guard_text = re.sub(r"[ \t]*\.[ \t]*", ".", text)
+        lines = pou.body.splitlines()
+        for match in _C4_GVL_DIV.finditer(text):
+            var = match.group(1)
+            key = key_of(var)
+            if key not in candidates or key in ambiguous or key in writes:
+                continue
+            if not candidates[key] and key.split(".")[-1] in writes:
+                continue
+            if _has_nonzero_guard(key, guard_text):
+                continue
+            line = text.count("\n", 0, match.start()) + 1
+            yield pou, line, lines[line - 1].strip(), var
+
+
 def analyze_c4(src, profiles=None, lang="ru") -> Report:
     """Разбор проекта CODESYS 4 прямо из папки `.fbsdev` (см. c4_project.py).
 
@@ -4810,8 +4859,18 @@ def analyze_c4(src, profiles=None, lang="ru") -> Report:
     # нет команды их добавить, а POU с таким именем компилятор не подхватывает — проверено
     # c4-cli 03.12.2026 (код с CheckBounds и без него одного размера, явный вызов — больше).
     # Совет, которому нельзя последовать, — не находка.
+    # CODESYS 4 exposes watchdog fields in TaskConfiguration.json, but its
+    # documentation still marks the task watchdog as unavailable.
     rep.findings = [f for f in rep.findings if f.rule not in (
-        "missing-implicit-checks", "implicit-check-disabled", "broken-implicit-check")]
+        "missing-implicit-checks", "implicit-check-disabled", "broken-implicit-check",
+        "watchdog-disabled")]
+
+    for pou, line, code, var in _c4_global_divisors(proj, unparsed):
+        name = f"{pou.parent.name}.{pou.name}" if pou.parent else pou.name
+        rep.findings.append(Finding(
+            rule="div-by-zero", severity="medium", title=i18n.rule_title(lang, "div-by-zero.global"),
+            pou=name, line=line, file=pou.rel, code=code,
+            detail=i18n.detail(lang, "div-by-zero.global", var=var)))
 
     if proj.is_library:
         # External callers live in the consuming application.

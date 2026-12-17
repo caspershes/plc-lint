@@ -24,6 +24,7 @@ jobs:
       # Заодно каждый push проверяет главное обещание: локальный запуск не ходит в сеть
       - run: python tests/cli_local.py
       - run: python tests/c4_library.py
+      - run: python tests/c4_project.py
 
   action:
     runs-on: ubuntu-latest

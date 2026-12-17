@@ -2020,7 +2020,7 @@ RULE_FIX = {
         "Забытая версия — сверьте имя вызова с ТЗ, возможно опечатка в имени.",
     ],
     "div-by-zero": [
-        "Уберите деление на 0 — вероятно, опечатка в делителе.",
+        "Проверьте выражение делителя и источник его значения.",
         "Если делитель бывает нулём динамически — защитите: `IF d <> 0 THEN r := x / d; END_IF`",
     ],
     "broken-implicit-check": [
@@ -2250,7 +2250,7 @@ RULE_FIX = {
         "A forgotten version: check the call name against the spec, possibly a typo in the name.",
     ],
     "div-by-zero": [
-        "Remove the division by 0; it is probably a typo in the divisor.",
+        "Check the divisor expression and the source of its value.",
         "If the divisor can be zero dynamically, guard it: `IF d <> 0 THEN r := x / d; END_IF`",
     ],
     "broken-implicit-check": [
@@ -2546,6 +2546,7 @@ RULE_TITLE = {
     "array-bounds": "Индекс за границами массива",
     "infinite-loop": "Бесконечный цикл без выхода",
     "div-by-zero": "Деление на литеральный ноль",
+    "div-by-zero.global": "Возможное деление на ноль через глобальную переменную",
     "broken-implicit-check": "Функция неявного контроля не защищает",
     "missing-implicit-checks": "Нет функций неявного контроля (рантайм-защиты)",
     "implicit-check-disabled": "Проверка присутствует, но не активна",
@@ -2608,6 +2609,7 @@ RULE_TITLE = {
     "array-bounds": "Array index out of bounds",
     "infinite-loop": "Infinite loop with no exit",
     "div-by-zero": "Division by a literal zero",
+    "div-by-zero.global": "Global divisor may be zero",
     "broken-implicit-check": "Implicit check does not protect",
     "missing-implicit-checks": "No POUs for implicit checks (runtime guards)",
     "implicit-check-disabled": "Check present but not active",
@@ -2658,6 +2660,7 @@ DETAIL = {
     "array-bounds": "{var}[{idx}] вне границ [{lo}..{hi}]",
     "div-by-zero": "деление/MOD на литеральный ноль",
     "div-by-zero.zerovar": "деление на `{var}` — переменная = 0 (инициализатор 0/пустой) и нигде не присваивается → гарантированное деление на ноль",
+    "div-by-zero.global": "делитель `{var}` начально равен нулю. Проверьте источник значения и защиту от нуля: в разобранном коде нет записи в эту переменную.",
     "foreign-syntax": "`{what}` — так пишут в C, Python или JS; в ST: `{fix}`. CODESYS эту строку не скомпилирует",
     "type-mismatch.real": "REAL в {target} без преобразования: нужно REAL_TO_{target}(…) или TRUNC(…). CODESYS эту строку не скомпилирует",
     "type-mismatch.bool": "BOOL `{op}` в арифметике: нужно BOOL_TO_INT({op}). CODESYS эту строку не скомпилирует",
@@ -2728,6 +2731,7 @@ DETAIL = {
     "array-bounds": "{var}[{idx}] out of bounds [{lo}..{hi}]",
     "div-by-zero": "division/MOD by a literal zero",
     "div-by-zero.zerovar": "division by `{var}`: the variable is 0 (init 0/empty) and never assigned → a guaranteed division by zero",
+    "div-by-zero.global": "The divisor `{var}` starts at zero. Verify its value source and zero guard. No write to it was found in the analyzed code.",
     "foreign-syntax": "`{what}` is how C, Python or JS write it; in ST: `{fix}`. CODESYS will not compile this line",
     "type-mismatch.real": "a REAL into {target} without conversion: use REAL_TO_{target}(…) or TRUNC(…). CODESYS will not compile this line",
     "type-mismatch.bool": "BOOL `{op}` in arithmetic: use BOOL_TO_INT({op}). CODESYS will not compile this line",

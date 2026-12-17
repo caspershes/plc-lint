@@ -23,6 +23,7 @@ import shutil
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -123,8 +124,8 @@ print("2. задачи и устройство из JSON")
 check(os.path.exists(os.path.join(ST_BUGS, APP + "main.json"))
       and not os.path.exists(os.path.join(ST_BUGS, APP + "TaskConfiguration.json")),
       "в st_bugs конфигурация задач под другим именем (main.json)")
-check(any(f.rule == "watchdog-disabled" and "MainTask" in f.detail for f in rep.findings),
-      "watchdogEnable: false → watchdog-disabled (задачи опознаны по taskGroups)")
+check(not any(f.rule == "watchdog-disabled" for f in rep.findings),
+      "watchdogEnable: false читается, а неподдерживаемый watchdog не выдаёт находку")
 check(not rep.notes, f"распознанные JSON не попадают в «не поддержано» ({rep.notes})")
 dead = {f.pou for f in rep.findings if f.rule == "dead-pou"}
 check(dead == {"FB_Helper"}, f"dead-pou только FB_Helper: PLC_PRG зовёт задача, Main зовёт PLC_PRG ({dead})")
@@ -134,8 +135,38 @@ check(t == [{"name": "MainTask", "interval_ms": 20.0, "priority": "1", "watchdog
 check(rep.device.get("controller_label") == "CODESYS_Control_for_Linux_SL 4.22.0.0",
       "контроллер из Devices/DeviceTree.json")
 cells = engine.analyze_c4(LD_CELLS)
-check(not any(f.rule == "watchdog-disabled" for f in cells.findings),
-      "watchdogEnable: true → находки нет")
+check(cells.device["tasks"][0]["watchdog"],
+      "watchdogEnable: true сохраняется в данных задачи")
+
+print("2a. Делитель из GVL")
+with tempfile.TemporaryDirectory() as tmp:
+    project = Path(tmp) / "Globals.fbsdev"
+    app = project / APP
+    app.mkdir(parents=True)
+    source = app / "Read.prg.st"
+    assignment = "rResult := 10 / Measurements . rDivisor;"
+    source.write_text(f"PROGRAM Read\nVAR\nrResult : REAL;\nEND_VAR\n{assignment}\nEND_PROGRAM\n")
+    gvl = app / "Measurements.gvl"
+    declaration = ("{{attribute 'qualified_only'}}\nNAMESPACE Measurements\nVAR_GLOBAL\n"
+                   "rDivisor : REAL{init};\nEND_VAR\nEND_NAMESPACE\n")
+    gvl.write_text(declaration.format(init=""))
+    findings = engine.analyze_c4(str(project), lang="en").findings
+    check(any(f.rule == "div-by-zero" and f.severity == "medium" and f.file == APP + "Read.prg.st"
+              and f.line == 5 for f in findings), "глобальный делитель по умолчанию равен 0, строка 5")
+
+    gvl.write_text(declaration.format(init=" := 2.0"))
+    check(not any(f.rule == "div-by-zero" for f in engine.analyze_c4(str(project)).findings),
+          "ненулевой инициализатор не создаёт находку")
+    gvl.write_text(declaration.format(init=""))
+    writer = app / "Write.prg.st"
+    writer.write_text("PROGRAM Write\nVAR\nEND_VAR\nMeasurements.rDivisor := 2;\nEND_PROGRAM\n")
+    check(not any(f.rule == "div-by-zero" for f in engine.analyze_c4(str(project)).findings),
+          "запись в другом POU учитывается")
+    writer.unlink()
+    source.write_text(source.read_text().replace(assignment,
+                      f"IF Measurements.rDivisor <> 0.0 THEN\n{assignment}\nEND_IF"))
+    check(not any(f.rule == "div-by-zero" for f in engine.analyze_c4(str(project)).findings),
+          "защита от нуля учитывается")
 
 print("3. LD → ST поэлементно, строка ST = строка JSON элемента")
 proj = c4_project.read(LD_CELLS)

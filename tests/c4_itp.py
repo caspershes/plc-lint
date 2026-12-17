@@ -36,7 +36,6 @@ CAUGHT = {
     "uncalled-timer": ("FB_PumpPair.fb.st", None),
     "timer-zero-pt": ("Makeup.prg.ld", "T#0S"),
     "undeclared-variable": ("Makeup.prg.ld", "io.bDryRn"),
-    "watchdog-disabled": (None, None),
     # до 02.12.2026 молчало: ELSE вложенного IF засчитывался как ветка CASE
     "case-without-else": ("Heating.prg.st", None),
     # до 02.12.2026 молчало: видело только литеральный индекс, не границу цикла FOR

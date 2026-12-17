@@ -108,8 +108,10 @@ python cli.py .                   # a repository: .fbsdev folders are found recu
 All rules run on it. Structured Text is read as is, and Ladder networks are translated
 into the equivalent ST (contacts in series and in parallel, negated and edge contacts,
 coils, set/reset, blocks with EN/ENO, jumps, ST blocks), so the logic rules see the rungs and not
-only the names. Task configuration and the device come from the project's JSON files, so
-the watchdog rule works here too. One rule exists only for this format: a variable that is
+only the names. Task configuration and the device come from the project's JSON files.
+[CODESYS 4 documents the watchdog task as unavailable](https://content.helpme-codesys.com/en/CODESYS%204/_c4_obj_taskconfiguration_json.html),
+so its configuration is read without a finding.
+One rule exists only for this format: a variable that is
 used but declared nowhere, which CODESYS 4 would refuse to build. Findings point at the
 source file and line, e.g. `Application.iecapp^/PLC_PRG.prg.st:12`, so in GitHub Actions
 they land as annotations on the right line.
@@ -123,7 +125,8 @@ Among them is a realistic heating substation written for CODESYS 4 and built wit
 compiler: weather-compensated heating with a return limit, a duty/standby pump pair, hot
 water and Ladder make-up control. `itp_clean` is the working program (no code findings),
 `itp_bugs` is the same program with nine typical mistakes; [`tests/c4_itp.py`](tests/c4_itp.py)
-lists which seven the linter catches and which two (logic errors) no static check can see. More:
+lists which six the linter catches. The examples also include two process-logic defects and a
+disabled watchdog setting. More:
 [plc-linter.com/codesys-4](https://plc-linter.com/codesys-4).
 
 Source library folders (.fbslib) are supported, including ST functions and reading nested methods. See the [coverage limits and reproducible checks](docs/codesys-source-libraries.md), especially the limited structural analysis of nested bodies. Public library POUs are not flagged as dead code. Referenced dependencies are not analyzed automatically. A mixed .fbsws is checked in full, and missing members stop the check. MCP returns projects[] for workspaces with multiple members.

@@ -716,6 +716,7 @@ def _read_gvl(path):
     return {"name": ns.group(1) if ns else os.path.basename(path).split(".")[0],
             "namespace": ns.group(1) if ns else None,
             "qualified": bool(re.search(r"\{\s*attribute\s+'qualified_only'\s*\}", raw, re.I)),
+            "retained": bool(re.search(r"\bVAR_GLOBAL[^\n;]*\b(?:RETAIN|PERSISTENT)\b", text, re.I)),
             "vars": rows}
 
 
