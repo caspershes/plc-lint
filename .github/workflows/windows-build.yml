@@ -39,7 +39,10 @@ jobs:
       # engine и i18n — обычные модули рядом с cli.py, PyInstaller находит их по
       # импортам; hidden-import'ы не нужны, движку хватает стандартной библиотеки.
       - name: Сборка
-        run: pyinstaller --onefile --console --name plc-lint cli.py
+        run: |
+          pyinstaller --onefile --console --name plc-lint cli.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item 'tools/Open CODESYS 4 with PLC Lint.cmd' dist/
 
       - name: Проверка собранного .exe
         shell: pwsh
@@ -82,7 +85,7 @@ jobs:
 
           # Check method diagnostics in the actual packaged executable.
           $library = Join-Path (Split-Path $fx) 'c4/PumpKit.fbslib'
-          $copy = Join-Path $env:RUNNER_TEMP 'PumpKit.fbslib'
+          $copy = Join-Path $env:RUNNER_TEMP 'PumpKit preview.fbslib'
           Copy-Item $library $copy -Recurse
           $method = Join-Path $copy 'FB_Pump.fb.st^/Stop.meth.st'
           $cleanMethod = Get-Content $method -Raw
@@ -99,8 +102,25 @@ jobs:
 
           $accepted = Join-Path $env:RUNNER_TEMP 'Accepted.fbslib'
           Copy-Item $library $accepted -Recurse
-          $report = Join-Path $env:RUNNER_TEMP 'PumpKit-new-findings.html'
-          $watchArgs = '"{0}" --watch --baseline "{1}" --lang en' -f $copy, $accepted
+          $report = Join-Path $env:RUNNER_TEMP 'PumpKit preview-new-findings.html'
+          $stubSource = Join-Path $env:RUNNER_TEMP 'C4Stub.cs'
+          $stub = Join-Path $env:RUNNER_TEMP 'c4-cli-test.exe'
+          $env:C4_TEST_PROJECT = $copy
+          $env:C4_TEST_MARKER = Join-Path $env:RUNNER_TEMP 'c4-cli-launched.txt'
+          @'
+          public class C4Stub {
+              public static int Main(string[] args) {
+                  if (args.Length != 2 || args[0] != "standalone-session" ||
+                      args[1] != System.Environment.GetEnvironmentVariable("C4_TEST_PROJECT")) return 2;
+                  System.IO.File.WriteAllText(System.Environment.GetEnvironmentVariable("C4_TEST_MARKER"), args[1]);
+                  return 0;
+              }
+          }
+          '@ | Set-Content -Path $stubSource -Encoding utf8
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+          & $csc /nologo "/out:$stub" $stubSource
+          if ($LASTEXITCODE -ne 0) { throw "could not build the c4-cli test stub" }
+          $watchArgs = '"{0}" --codesys --c4-cli "{1}" --baseline "{2}" --lang en' -f $copy, $stub, $accepted
           $watch = Start-Process -FilePath $exe -ArgumentList $watchArgs -PassThru
           function Wait-WatchReport($expectedFinding) {
             $deadline = (Get-Date).AddSeconds(30)
@@ -116,6 +136,7 @@ jobs:
           }
           try {
             Wait-WatchReport $true
+            if (-not (Test-Path $env:C4_TEST_MARKER)) { throw "CODESYS CLI was not invoked" }
             Set-Content -Path $method -Value $cleanMethod -Encoding utf8
             Wait-WatchReport $false
           } finally {
@@ -126,13 +147,17 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: plc-lint-windows
-          path: dist/plc-lint.exe
+          path: |
+            dist/plc-lint.exe
+            dist/Open CODESYS 4 with PLC Lint.cmd
 
       - name: Релиз (только для тега)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/plc-lint.exe
+          files: |
+            dist/plc-lint.exe
+            dist/Open CODESYS 4 with PLC Lint.cmd
           body: |
             Локальная версия PLC Lint для Windows — один файл, без установки и без Python.
 

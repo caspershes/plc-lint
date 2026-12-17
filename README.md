@@ -169,6 +169,19 @@ beside the input. `--open` opens that report once. Refresh the browser to see
 later results. Use `--html PATH` for a different report path and Ctrl+C to stop.
 For CODESYS 3.5, save a fresh export to the same path to trigger the next check.
 
+### Open CODESYS 4 with local checks
+
+Place `Open CODESYS 4 with PLC Lint.cmd` next to `plc-lint.exe`, double-click it
+and select one `.fbsdev` or `.fbslib` folder. This opens a local CODESYS 4 session
+and starts the watcher. If CODESYS 4 is installed in a custom location, select
+its `c4-cli.exe` when prompted. Close the PLC Lint console or press Ctrl+C to stop watching.
+
+```powershell
+.\plc-lint.exe "C:\Projects\Plant.fbsdev" --codesys --open
+```
+
+In the terminal you can also supply `--c4-cli PATH` and `--baseline PATH`.
+
 ### Review only new findings
 
 Point `--baseline` at an accepted version of the same project in the same format.

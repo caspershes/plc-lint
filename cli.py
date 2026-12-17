@@ -44,6 +44,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import c4_project  # noqa: E402
+import codesys_launcher  # noqa: E402
 import engine  # noqa: E402
 import export_file  # noqa: E402
 import i18n  # noqa: E402
@@ -492,6 +493,8 @@ def main(argv=None):
     ap.add_argument("--json", action="store_true", help=H("json"))
     ap.add_argument("--watch", action="store_true", help=H("watch"))
     ap.add_argument("--baseline", metavar="PATH", help=H("baseline"))
+    ap.add_argument("--codesys", action="store_true", help=H("codesys"))
+    ap.add_argument("--c4-cli", metavar="PATH", help=H("codesys_cli"))
     ap.add_argument("--fail-on", choices=("high", "medium", "low", "none"), default="none",
                     help=H("fail_on"))
     ap.add_argument("--quiet", "-q", action="store_true", help=H("quiet"))
@@ -507,11 +510,29 @@ def main(argv=None):
             and os.path.exists(args.html):
         args.files, args.html = [args.html], _HTML_BESIDE
 
+    lang = args.lang or lang
+    if args.c4_cli and not args.codesys:
+        ap.error(H("codesys_cli_mode"))
+    if args.codesys:
+        if args.json or len(args.files) > 1:
+            ap.error(H("codesys_project"))
+        if not args.files:
+            try:
+                project = codesys_launcher.choose_path("project", lang)
+            except Exception as exc:
+                print(H("codesys_error").format(error=exc), file=sys.stderr)
+                return EXIT_ERROR
+            if not project:
+                return EXIT_OK
+            args.files = [project]
+        if not c4_project.is_project(os.path.realpath(args.files[0])):
+            ap.error(H("codesys_project"))
+        args.watch = True
+
     if not args.files:
         ap.print_help()
         return EXIT_ERROR
 
-    lang = args.lang or lang
     if args.watch or args.baseline:
         input_error = "baseline_input" if args.baseline else "watch_input"
         if len(args.files) != 1:
@@ -539,6 +560,23 @@ def main(argv=None):
             baseline = _analyze_input(args.baseline, args.profile, lang)
         except Exception as exc:
             print(H("baseline_error").format(path=args.baseline, error=exc), file=sys.stderr)
+            return EXIT_ERROR
+
+    if args.codesys:
+        try:
+            executable = args.c4_cli or codesys_launcher.find_c4_cli()
+            if not executable and sys.platform == "win32":
+                executable = codesys_launcher.choose_path("cli", lang)
+                if not executable:
+                    return EXIT_OK
+            if not executable:
+                ap.error(H("codesys_cli_missing"))
+            executable = os.path.abspath(executable)
+            if not os.path.isfile(executable):
+                raise FileNotFoundError(executable)
+            codesys_launcher.open_project(executable, args.files[0])
+        except Exception as exc:
+            print(H("codesys_error").format(error=exc), file=sys.stderr)
             return EXIT_ERROR
 
     COLOR = not args.no_color and not args.json and _enable_ansi()
